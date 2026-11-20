@@ -13,7 +13,7 @@ function run(){
         parallelCoordinates,
         // ejemploTabla
     ];
-    let ip = "localhost";
+    let ip = window.location.hostname;
     let url = `${ip}:5226/`;
     initializeUI(plots, url);
 }
