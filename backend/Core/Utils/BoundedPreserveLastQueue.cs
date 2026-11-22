@@ -98,19 +98,20 @@ public class BoundedPreserveLastQueue : IDisposable
         }
     }
 
+    /// <summary>
+    /// Completes the queue: the consumer gets null and ends. The semaphore is not disposed,
+    /// because SemaphoreSlim.Dispose does not wake a pending WaitAsync, so the consumer would hang.
+    /// </summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-        try
+        lock (_lock)
         {
-            _items.Dispose();
+            if (_disposed) return;
+            _disposed = true;
+            _completed = true;
+            _list.Clear();
         }
-        catch
-        {
-            // swallow exceptions
-        }
-        lock (_lock) _list.Clear();
+        _items.Release();
     }
 }
 

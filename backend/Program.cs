@@ -152,7 +152,15 @@ public static class PlotTwistBackEnd
                 // Decode complete JSON text
                 ms.Seek(0, SeekOrigin.Begin);
                 string json = Encoding.UTF8.GetString(ms.ToArray());
-                await messageHandler.HandleMessage(json, socketId);
+                try
+                {
+                    await messageHandler.HandleMessage(json, socketId);
+                }
+                catch (Exception ex)
+                {
+                    // An invalid message is dropped; it does not close the connection.
+                    Console.WriteLine($"Invalid message from WebSocket {socketId}: {ex.Message}");
+                }
             }
         }
         finally

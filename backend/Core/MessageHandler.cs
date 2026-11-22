@@ -49,6 +49,8 @@ namespace plot_twist_back_end.Core
                 }
 
                 case "link":
+                    if (clientMessage.links == null || clientMessage.linksOperator is not ("And" or "Or"))
+                        throw new InvalidDataException("invalid link message");
                     await ExecuteUnderGateAsync(() =>
                     {
                         links.UpdateClientsLinks(clientMessage.links!, clientMessage.linksOperator!);
@@ -62,6 +64,7 @@ namespace plot_twist_back_end.Core
                 case "addClient":
                     await ExecuteUnderGateAsync(() =>
                     {
+                        if (_selectionQueues.ContainsKey(socketId)) return Task.CompletedTask; // repeated addClient
                         wsCoordinator.InitializeClient(socketId);
                         selections.AddClient(socketId);
 
@@ -115,14 +118,22 @@ namespace plot_twist_back_end.Core
                     if (msg is null)
                         return;
 
-                    // Lock only when the selection is actually being applied.
-                    await ExecuteUnderGateAsync(() =>
+                    // A failing selection is skipped: the consumer must keep running for this client.
+                    try
                     {
-                        selections.UpdateClientSelection(socketId, msg.Value.clientsSelections![0]);
-                        links.updateCrossDataSetSelection();
-                        selections.ThrottledBroadcastClientsSelections(0);
-                        return Task.CompletedTask;
-                    });
+                        // Lock only when the selection is actually being applied.
+                        await ExecuteUnderGateAsync(() =>
+                        {
+                            selections.UpdateClientSelection(socketId, msg.Value.clientsSelections![0]);
+                            links.updateCrossDataSetSelection();
+                            selections.ThrottledBroadcastClientsSelections(0);
+                            return Task.CompletedTask;
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"Failed applying a selection of socket {socketId}: {ex.Message}");
+                    }
                 }
             }
             catch (Exception ex)
