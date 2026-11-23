@@ -175,21 +175,8 @@ public class ClientsSelections {
 
             var timer = Stopwatch.StartNew();
             {
-                var selectionPerDataset = globalSelections.ToArr();
-                if (selectionPerDataset != null)
-                {
-                    foreach (var selection in selectionPerDataset)
-                    {
-                        if (selection!.dataSetName != null && selection.indexesSelected != null)
-                        {
-                            _links.updateDataSetSelection(selection.dataSetName, selection.indexesSelected.ToList());
-                        }
-                    }
-                }
-
-                _links.updateCrossDataSetSelection();
-
-                var crossSelections = _links.getCrossSelections();
+                // one call, under the links' lock: messages can change the links at the same time
+                var crossSelections = _links.ComputeCrossSelections(globalSelections.ToArr());
 
                 // send crossSelection to each client (based on snapshot keys) in parallel but protected
                 var crossSendTasks = new List<Task>();
@@ -201,7 +188,7 @@ public class ClientsSelections {
                         dataSetCrossSelection = crossSelections.ToArray()
                     };
 
-                    crossSendTasks.Add(SendToClientWithTimeout(msg, id, false));
+                    crossSendTasks.Add(SendToClient(msg, id, false));
                 }
 
                 // Wait for cross-selection sends to finish (or time out)
@@ -231,7 +218,7 @@ public class ClientsSelections {
                     clientsSelections = new ClientSelection[] { clientSelection }
                 };
 
-                sendTasks.Add(SendToClientWithTimeout(msg, id));
+                sendTasks.Add(SendToClient(msg, id));
             }
 
             await Task.WhenAll(sendTasks).ConfigureAwait(false);
@@ -247,29 +234,18 @@ public class ClientsSelections {
         }
     }
     
-    // Helper to send a message to client with a timeout and error handling.
-    // The timeout does not cancel the underlying send but will log if it exceeds the threshold.
-    private async Task SendToClientWithTimeout(Message msg, int clientId, bool useReliable = true)
+    // Sending only queues the message on the client's connection (ClientConnection), so it never
+    // waits for a slow client: this replaces the old 100 ms send timeout, with the same intent.
+    private Task SendToClient(Message msg, int clientId, bool useReliable = true)
     {
         try
         {
-            var SendTimeoutMs = 100;
-            var sendTask = _wsCoordinator.SendMessageToClient(msg, clientId, useReliable);
-            // wait with timeout
-            var completed = await Task.WhenAny(sendTask, Task.Delay(SendTimeoutMs)).ConfigureAwait(false);
-            if (completed != sendTask)
-            {
-                // allow the original task to continue in background
-            }
-            else
-            {
-                // await to propagate any exceptions
-                await sendTask.ConfigureAwait(false);
-            }
+            _wsCoordinator.SendMessageToClient(msg, clientId, useReliable);
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[SendToClientWithTimeout] Failed sending '{msg.type}' to {clientId}: {ex}");
+            Console.WriteLine($"[SendToClient] Failed sending '{msg.type}' to {clientId}: {ex}");
         }
+        return Task.CompletedTask;
     }
 }

@@ -112,7 +112,9 @@ public static class PlotTwistBackEnd
 
     private static async Task HandleWebSocketCommunication(WebSocket webSocket, MessageHandler messageHandler, ConcurrentDictionary<int, WebSocket> activeSockets)
     {
-        int socketId = messageHandler.wsCoordinator.AddWebSocket(webSocket);
+        var connection = messageHandler.wsCoordinator.AddWebSocket(webSocket);
+        int socketId = connection.Id;
+        var sendLoop = connection.RunSendLoopAsync();
         Console.WriteLine($"New WebSocket connection with id: {socketId}");
 
         // Track this WebSocket so reset endpoint can close it
@@ -165,6 +167,8 @@ public static class PlotTwistBackEnd
         }
         finally
         {
+            connection.Stop();
+            await sendLoop;
             try
             {
                 if (webSocket.State != WebSocketState.Closed && webSocket.State != WebSocketState.Aborted)
@@ -177,11 +181,7 @@ public static class PlotTwistBackEnd
             finally
             {
                 // Clean up using the messageHandler instance that was handling this connection
-                messageHandler.wsCoordinator.RemoveWebSocket(socketId);
-                messageHandler.selections.CleanClientSelection(socketId);
-                messageHandler.links.updateCrossDataSetSelection();
-                messageHandler.selections.ThrottledBroadcastClientsSelections(0);
-                messageHandler.selections.RemoveClient(socketId);
+                await messageHandler.RemoveClientAsync(socketId);
                 Console.WriteLine($"WebSocket with id {socketId} closed");
 
                 // Remove from our tracking dictionary

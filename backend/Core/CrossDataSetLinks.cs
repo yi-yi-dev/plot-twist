@@ -27,6 +27,10 @@ public class CrossDataSetLinks {
     private CrossDataSetSelections crossDataSetSelections;
     
     private bool _isUpdating = false;
+
+    // Datasets, links and cross-selections are used both by the message gate and by the
+    // throttled selection broadcast (timer thread). The lock is reentrant.
+    private readonly object _sync = new();
     
     // DataSetTo -> (DataSetFrom -> indexSelected)
     private Dictionary<string, Dictionary<string, List<bool>>> _crossDataSetSelections =
@@ -44,19 +48,36 @@ public class CrossDataSetLinks {
     }
     
     public void AddDataset(DataSetInfo dataset) {
-        if (_datasetNames.Contains(dataset.name)) {
-            return;
-        }
+        lock (_sync)
+        {
+            if (_datasetNames.Contains(dataset.name)) {
+                return;
+            }
 
-        dataset.dataSetColorIndex = this.newDataSetId();
-        _dataSets.Add(dataset);
-        _datasetNames.Add(dataset.name);
-        crossDataSetSelections.AddDataset(dataset);
+            dataset.dataSetColorIndex = this.newDataSetId();
+            _dataSets.Add(dataset);
+            _datasetNames.Add(dataset.name);
+            crossDataSetSelections.AddDataset(dataset);
+        }
     }
 
-    public void updateDataSetSelection(string datasetName, List<bool> selected)
+    /// <summary>
+    /// Applies the global selection of each dataset and computes the cross-selection. Selections
+    /// of datasets the server does not have (anymore) are ignored.
+    /// </summary>
+    public List<DataSetSelectionById> ComputeCrossSelections(dataSetSelection[]? selectionPerDataSet)
     {
-        crossDataSetSelections.UpdateSelectionsFromTable(datasetName, selected.ToList());
+        lock (_sync)
+        {
+            foreach (var selection in selectionPerDataSet ?? [])
+            {
+                if (selection.dataSetName == null || selection.indexesSelected == null) continue;
+                if (!_datasetNames.Contains(selection.dataSetName)) continue;
+                crossDataSetSelections.UpdateSelectionsFromTable(selection.dataSetName, selection.indexesSelected.ToList());
+            }
+            updateCrossDataSetSelection();
+            return getCrossSelections();
+        }
     }
     
 
@@ -140,6 +161,11 @@ public class CrossDataSetLinks {
     
     public void updateCrossDataSetSelection()
     {
+        lock (_sync) updateCrossDataSetSelectionLocked();
+    }
+
+    private void updateCrossDataSetSelectionLocked()
+    {
         // clean entriesSelected
         Dictionary<string, Dictionary<string, List<bool>>> entrySelectedByPerDataSet = new();
         foreach (var dataSetA in _dataSets)
@@ -163,7 +189,8 @@ public class CrossDataSetLinks {
             ref Link link = ref links[i];
             string? from = link.state.dataSet1;
             string? to = link.state.dataSet2;
-            if (from == to || from == null || to == null || from == "" || to == "")
+            if (from == to || from == null || to == null || from == "" || to == ""
+                || !_datasetNames.Contains(from) || !_datasetNames.Contains(to))
             {
                 link.isError = true;
                 continue;
@@ -246,19 +273,25 @@ public class CrossDataSetLinks {
     }
 
     public void UpdateClientsLinks(Link[] updatedLinks, string newLinkOperator) {
-        this.links = updatedLinks;
-        this.linkOperator = newLinkOperator;
+        lock (_sync)
+        {
+            this.links = updatedLinks;
+            this.linkOperator = newLinkOperator;
+        }
     }
 
-    public async void broadcastClientsLinks(int clientId = 0) {
+    public void broadcastClientsLinks(int clientId = 0) {
         Message msg = new Message();
         msg.type = "link";
-        msg.dataSet = this._dataSets.ToArray();
-        msg.links = this.links;
-        msg.linksOperator = this.linkOperator;
-        await _wsCoordinator.BroadcastMessage(msg, clientId, false);
+        lock (_sync)
+        {
+            msg.dataSet = this._dataSets.ToArray();
+            msg.links = (Link[])this.links.Clone();
+            msg.linksOperator = this.linkOperator;
+        }
+        _wsCoordinator.BroadcastMessage(msg, clientId, false);
         
         msg.type = "linkUpdate";
-        await _wsCoordinator.SendMessageToClient(msg, clientId);
+        _wsCoordinator.SendMessageToClient(msg, clientId);
     }
 }

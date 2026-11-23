@@ -95,6 +95,24 @@ namespace plot_twist_back_end.Core
             }
         }
 
+        /// <summary>The socket closed: drops the client's state (under the gate) and stops its consumer.</summary>
+        public async Task RemoveClientAsync(int socketId)
+        {
+            if (_selectionQueues.TryRemove(socketId, out var queue))
+                queue.Dispose(); // DequeueAsync returns null, which ends the consumer
+            _processingTasks.TryRemove(socketId, out _);
+
+            await ExecuteUnderGateAsync(() =>
+            {
+                wsCoordinator.RemoveWebSocket(socketId);
+                selections.CleanClientSelection(socketId);
+                links.updateCrossDataSetSelection();
+                selections.ThrottledBroadcastClientsSelections(0);
+                selections.RemoveClient(socketId);
+                return Task.CompletedTask;
+            });
+        }
+
         private async Task ExecuteUnderGateAsync(Func<Task> action)
         {
             await _messageGate.WaitAsync().ConfigureAwait(false);
