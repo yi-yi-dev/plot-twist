@@ -1,7 +1,9 @@
 import { PlotCoordinator } from "./plotCoordinator.js";
 import { refreshLinkWidgetsErrorState, updateCrossDataSetLinkTable } from "../uiLogic/crossDataSetLinksTable.js";
 import { adjustBodyStyle } from "../uiLogic/gridUtils.js";
-import { showOffErrorMsg } from "../uiLogic/crossDataSetLinksTable.js";
+
+// Waits between reconnection attempts (ms); the last one repeats.
+const RECONNECT_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 15000];
 
 export class websocketCommunication {
     _plotCoordinatorPerDataSet = [];
@@ -10,6 +12,11 @@ export class websocketCommunication {
 
     _url = null;
     _socket = null;
+    _reconnectAttempt = 0;
+    _reconnectTimer = null;
+    // The addDataSet message of each local data-set: sent again after reconnecting (the server
+    // ignores a data-set it already has, and gets it back if it restarted).
+    _dataSetMessages = {};
 
     _localSelectionPerDataset = {};
     _serverSelectionPerDataSet = [];
@@ -81,38 +88,55 @@ export class websocketCommunication {
 
     sendSelection(selection, dsName) {
         this._localSelectionPerDataset[dsName] = selection;
-        if (this._socket.readyState === WebSocket.OPEN) {
-            let msg = {
-                type: "selection",
-                clientsSelections: [
-                    {
-                        debugTimeSent: Date.now(),
-                        selectionPerDataSet: Object.entries(this._localSelectionPerDataset).map(
-                            ([dataSetName, indexesSelected]) => ({ dataSetName, indexesSelected })
-                        ),
-                    },
-                ],
-            };
-            // console.log("Msg sent:");
-            // console.log(msg.clientsSelections[0].selectionPerDataSet[0].indexesSelected);
-            // console.log("---------------------------");
-            // console.log(JSON.stringify(msg));
-            this._socket.send(JSON.stringify(msg));
-        }
+        // While disconnected the selection is only kept: it is sent again when reconnecting.
+        if (this._socket.readyState === WebSocket.OPEN) this._sendLocalSelection();
+    }
+
+    // Sends the whole local selection. It is a full state, so sending it again is harmless.
+    _sendLocalSelection() {
+        let msg = {
+            type: "selection",
+            clientsSelections: [
+                {
+                    debugTimeSent: Date.now(),
+                    selectionPerDataSet: Object.entries(this._localSelectionPerDataset).map(
+                        ([dataSetName, indexesSelected]) => ({ dataSetName, indexesSelected })
+                    ),
+                },
+            ],
+        };
+        this._socket.send(JSON.stringify(msg));
     }
 
     createWebSocketConnection() {
-        this._socket = new WebSocket(this._url);
+        this._connect();
 
-        this._socket.onopen = () => {
-            const message = {
-                type: "addClient",
-            };
+        // Reconnect right away when the network comes back or the tab is shown again.
+        const reconnectNow = () => {
+            if (this._socket.readyState !== WebSocket.CLOSED) return;
+            this._connect();
+        };
+        window.addEventListener("online", reconnectNow);
+        document.addEventListener("visibilitychange", () => {
+            if (document.visibilityState === "visible") reconnectNow();
+        });
+        document.getElementById("slide-menu-btn").style.display = "flex";
+    }
 
-            this._socket.send(JSON.stringify(message));
-        }
+    _connect() {
+        clearTimeout(this._reconnectTimer);
+        this._reconnectTimer = null;
+        const socket = new WebSocket(this._url);
+        this._socket = socket;
 
-        this._socket.onmessage = ({ data }) => {
+        socket.onopen = () => {
+            this._reconnectAttempt = 0;
+            socket.send(JSON.stringify({ type: "addClient" }));
+            for (const msg of Object.values(this._dataSetMessages)) socket.send(JSON.stringify(msg));
+            if (Object.keys(this._localSelectionPerDataset).length) this._sendLocalSelection();
+        };
+
+        socket.onmessage = ({ data }) => {
             const msg = JSON.parse(data);
             // console.log(`Received ${msg.type}`);
             // console.log(msg);
@@ -144,22 +168,16 @@ export class websocketCommunication {
             adjustBodyStyle();
         };
 
-        this._socket.onclose = function (event) {
+        socket.onclose = (event) => {
+            if (socket !== this._socket) return;
             if (event.reason === "Server reset") {
                 location.reload();
                 return;
             }
-            console.log("WebSocket connection closed");
-            showOffErrorMsg("The connection to the server was lost");
+            // Reconnect with a growing wait, with some randomness so clients do not all retry at once.
+            const delay = RECONNECT_DELAYS_MS[Math.min(this._reconnectAttempt++, RECONNECT_DELAYS_MS.length - 1)];
+            this._reconnectTimer = setTimeout(() => this._connect(), delay * (0.75 + Math.random() / 2));
         };
-
-        this._socket.onerror = function (error) {
-            console.log("WebSocket error:", error);
-            console.log("The server is offline");
-            showOffErrorMsg("An error occurred trying to connect to the server");
-        };
-
-        document.getElementById("slide-menu-btn").style.display = "flex";
     }
 
     plotTypes() {
@@ -200,52 +218,8 @@ export class websocketCommunication {
             ],
         };
 
-        // Ensure a queue exists on the instance
-        this._sendQueue = this._sendQueue || [];
-
-        const flushQueue = () => {
-            // Only flush if socket is open
-            if (!this._socket || this._socket.readyState !== WebSocket.OPEN) return;
-            while (this._sendQueue.length) {
-                try {
-                    this._socket.send(JSON.stringify(this._sendQueue.shift()));
-                } catch (err) {
-                    // On send failure re-queue the message and stop flushing for now
-                    console.error("Failed to send queued message, will retry later:", err);
-                    // push back and break
-                    // (we re-insert at front)
-                    this._sendQueue.unshift(this._sendQueue.shift());
-                    break;
-                }
-            }
-            // remove listener flag so we can reattach if a new socket is assigned
-            this._openFlushAttached = false;
-        };
-
-        // If socket is open — send immediately
-        if (this._socket && this._socket.readyState === WebSocket.OPEN) {
-            this._socket.send(JSON.stringify(msg));
-        } else if (this._socket && this._socket.readyState === WebSocket.CONNECTING) {
-            // queue and attach a one-time open listener to flush
-            this._sendQueue.push(msg);
-            if (!this._openFlushAttached) {
-                const onOpen = () => {
-                    flushQueue();
-                    // remove listener after flushing
-                    if (this._socket) this._socket.removeEventListener('open', onOpen);
-                };
-                this._socket.addEventListener('open', onOpen);
-                this._openFlushAttached = true;
-            }
-        } else {
-            // socket is null, CLOSING, or CLOSED: queue the message and rely on higher-level code
-            // to call flushQueue (or reattach) after reconnecting/replacing this._socket.
-            // We still enqueue so the message isn't lost.
-            this._sendQueue.push(msg);
-            // Optionally expose flush function so external reconnection logic can call it:
-            this.flushPendingSends = flushQueue.bind(this);
-            console.warn("WebSocket not open; message queued. Call this.flushPendingSends() after reconnect.");
-        }
+        this._dataSetMessages[dataSetName] = msg;
+        if (this._socket.readyState === WebSocket.OPEN) this._socket.send(JSON.stringify(msg));
 
         this.updateStateOfPlotCoordinators();
     }
