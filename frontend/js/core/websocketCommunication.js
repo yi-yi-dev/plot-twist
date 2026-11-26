@@ -126,7 +126,9 @@ export class websocketCommunication {
     _connect() {
         clearTimeout(this._reconnectTimer);
         this._reconnectTimer = null;
-        const socket = new WebSocket(this._url);
+        const url = new URL("ws", this._url);
+        url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+        const socket = new WebSocket(url);
         this._socket = socket;
 
         socket.onopen = () => {

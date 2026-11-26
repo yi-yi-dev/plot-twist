@@ -13,8 +13,11 @@ function run(){
         parallelCoordinates,
         // ejemploTabla
     ];
-    let ip = window.location.hostname;
-    let url = `${ip}:5226/`;
+    // In development the backend runs on port 5226 of the same host. In production it is reached
+    // through the web server, under the page's own address (/ws and /api, see DEPLOY.md).
+    let url = import.meta.env.DEV
+        ? `${location.protocol}//${location.hostname}:5226/`
+        : new URL("./", location.href).href;
     initializeUI(plots, url);
 }
 

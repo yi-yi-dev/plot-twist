@@ -8,9 +8,12 @@ public static class PlotTwistBackEnd
 {
     public static void Main(string[] args) {
         var builder = WebApplication.CreateBuilder(args);
+        // PlotTwist__BindAddress=127.0.0.1 when the backend runs behind a proxy on the same server
+        var bindAddress = builder.Configuration.GetValue("PlotTwist:BindAddress", "0.0.0.0")!;
+        var port = builder.Configuration.GetValue("PlotTwist:Port", 5226);
         builder.WebHost.ConfigureKestrel(options =>
         {
-            options.Listen(System.Net.IPAddress.Any, 5226);
+            options.Listen(System.Net.IPAddress.Parse(bindAddress), port);
         });
 
         // Enable CORS
@@ -27,7 +30,6 @@ public static class PlotTwistBackEnd
 
         var app = builder.Build();
         app.UseCors("AllowRequestFromAnyOrigin");
-        app.UseHttpsRedirection();
         app.UseWebSockets();
 
         // Mutable instances so the reset endpoint can replace them
@@ -41,7 +43,9 @@ public static class PlotTwistBackEnd
         var resetLock = new object();
 
         // Reset endpoint: closes active sockets (best-effort) and re-instantiates the 4 classes.
-        app.MapPost("/reset", async (HttpContext context) =>
+        app.MapGet("/api/health", () => new { status = "ok", clients = wsCoordinator.Count });
+
+        app.MapPost("/api/reset", async (HttpContext context) =>
         {
             lock (resetLock)
             {

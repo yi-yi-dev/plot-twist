@@ -17,16 +17,14 @@ import { websocketCommunication } from "../core/websocketCommunication.js";
  * initializes all the ui components
  */
 export function initializeUI(plots, url) {
-    let wsUrl = `ws://` + url;
     let websocketCommunicationRef = {
-        eventsCoordinator: new websocketCommunication(plots, wsUrl),
+        eventsCoordinator: new websocketCommunication(plots, url),
     };
 
-    let httpUrl = `http://` + url;
     initTopBarScroll();
     initLinkMenuResize();
     initExportLayout();
-    initKillSession(httpUrl);
+    initKillSession(url);
     initLoadLayout(websocketCommunicationRef);
     initGridResizing(websocketCommunicationRef);
     initLoadCsv(websocketCommunicationRef);
@@ -50,7 +48,7 @@ export function initKillSession(url) {
 
     btn.addEventListener("click", async () => {
         try {
-            await fetch(`${url}reset`, {
+            await fetch(`${url}api/reset`, {
                 method: "POST",
             });
         } catch (e) {
