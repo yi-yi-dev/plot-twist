@@ -285,9 +285,9 @@ public class CrossDataSetSelections
             var cols = dataset.fields.ToArray();
             var table = new InMemoryTable(dataset.name, cols);
 
-            for (int r = 0; r < dataset.table.rows.Count; r++)
+            for (int r = 0; r < dataset.table!.rows.Count; r++)
             {
-                var srcRow = dataset.table.rows[r];
+                var srcRow = dataset.table!.rows[r];
                 var dict = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
 
                 for (int i = 0; i < cols.Length; i++)
@@ -315,6 +315,28 @@ public class CrossDataSetSelections
             catch (Exception ex)
             {
                 Log($"AddDataset: type creation failed for '{dataset.name}' -> {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Forgets a table and every cached link index that involves it (the cache is keyed by table
+    /// name, so a later dataset with the same name must not reuse an old index).
+    /// </summary>
+    public void RemoveDataset(string name)
+    {
+        lock (_lock)
+        {
+            _tables.Remove(name);
+            _columnTypeMap.Remove(name);
+            foreach (var key in _matchCacheMap.Keys.ToList())
+            {
+                var parts = key.Split('|', 3);
+                if (parts.Length < 2) continue;
+                if (!string.Equals(parts[0], name, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(parts[1], name, StringComparison.OrdinalIgnoreCase)) continue;
+                _matchCacheLru.Remove(_matchCacheMap[key]);
+                _matchCacheMap.Remove(key);
             }
         }
     }

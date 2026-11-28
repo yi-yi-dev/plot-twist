@@ -1,4 +1,19 @@
 import { makeAdaptiveThrottle } from "./adaptiveThrottle.js";
+import { analyzeFieldType } from "../plots/plotsUtils/fieldTypeCheck.js";
+
+/** Data-set colors. Colors are per lobby; past the sixth data-set they repeat. */
+export const DATASET_PALETTE = ["#5C6BC0", "#E4572E", "#76B041", "#C44D9F", "#F3A712", "#26A69A"];
+
+export function colorOfIndex(index) {
+    const n = DATASET_PALETTE.length;
+    return DATASET_PALETTE[((index % n) + n) % n];
+}
+
+/** "numerical" | "categorical" | "mixed", from all the values of a column. */
+export function inferColumnType(entries, field) {
+    const { isCategorical, isNumerical } = analyzeFieldType(entries, field);
+    return isNumerical ? "numerical" : isCategorical ? "categorical" : "mixed";
+}
 
 /**
  * Responsible for coordinating the brushing between different plots
@@ -41,12 +56,8 @@ export class PlotCoordinator {
     _defaultColorIndex = 0;
     _colorIndexPerDataSet;
 
-    _localColorPool =
-        ["#5C6BC0",
-        "#E4572E",
-        "#76B041",
-        "#C44D9F",
-        "#F3A712"];
+    /** column -> "numerical" | "categorical" | "mixed", inferred once when the data-set is loaded. */
+    columnTypes = {};
 
     dsName = ""; // name of the dataset
 
@@ -70,7 +81,7 @@ export class PlotCoordinator {
         const unique = [
             ...new Set(
                 sel
-                    .map(i => this._localColorPool[i])
+                    .map(i => colorOfIndex(i))
                     .filter(color => color !== defaultColor)
             )
         ];
@@ -88,13 +99,13 @@ export class PlotCoordinator {
     }
 
     dataSetColor(){
-        return this._localColorPool[this._defaultColorIndex];
+        return colorOfIndex(this._defaultColorIndex);
     }
 
     colorsPerDataSet(){
         return Object.fromEntries(
             Object.entries(this._colorIndexPerDataSet).map(
-                ([name, idx]) => [name, this._localColorPool[idx]]
+                ([name, idx]) => [name, colorOfIndex(idx)]
             )
         );
     }
@@ -359,9 +370,16 @@ export class PlotCoordinator {
         return this._entries;
     }
 
-    init(entries, dsName) {
+    /** The stored type of a column (computed now if the data-set came without types). */
+    fieldType(field) {
+        if (!this.columnTypes[field]) this.columnTypes[field] = inferColumnType(this._entries, field);
+        return this.columnTypes[field];
+    }
+
+    init(entries, dsName, columnTypes = null) {
         this.dsName = dsName;
         this._entries = entries;
+        this.columnTypes = { ...(columnTypes ?? {}) };
 
         let n = entries.length;
         this._entrySelectionTracker = Array(n);

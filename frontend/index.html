@@ -38,40 +38,29 @@
         <div class="top-bar">
             <div class="top-bar-inner">
 
-                <div class="indentFileUpload">
-                    <label for="fileInput" class="custom-file-upload top-bar-button">
-                        Upload data-set&nbsp;
-                        <img src="assets/csv_icon.svg" alt="select CSV" class="csv-icon"/>
-                    </label>
-                    <input
-                        type="file"
-                        id="fileInput"
-                        class="file-input"
-                        accept=".csv,text/csv"
-                    />
-                </div>
+                <div id="lobby-badge" class="lobby-badge lobby-toolbar">
+                    <span class="lobby-badge-label">Lobby</span>
+                    <span id="lobby-name" class="lobby-badge-name"></span>
 
-                <button id="loadDemo" class="top-bar-button">
-                    Olympic Demo&nbsp;
-                    <img src="assets/launch_icon.svg" class="csv-icon" alt="load olympic demo">
-                </button>
-
-                <button id="loadAirQualityDemo" class="top-bar-button">
-                    Air Quality Demo&nbsp;
-                    <img src="assets/launch_icon.svg" class="csv-icon" alt="load air quality demo">
-                </button>
-
-                <button id="exportLayoutButton" class="top-bar-button">
-                    Save Layout&nbsp;
-                    <img src="assets/download_icon.svg" class="csv-icon" alt="download layout file">
-                </button>
-
-                <div id="loadLayoutButton" class="indentFileUpload">
-                    <label for="layoutInput" class="custom-file-upload top-bar-button">
-                        Load layout&nbsp;
-                        <img src="assets/upload_icon.svg" alt="upload layout file" class="csv-icon">
-                    </label>
-                    <input type="file" id="layoutInput" class="file-input" accept=".json,text/json"/>
+                    <div id="toolbar-actions" class="toolbar-actions">
+                        <button id="copy-lobby-link" class="lobby-badge-btn" title="Copy the link to this lobby">
+                            <img src="assets/link_tonedDownPurple.svg" alt="">Copy link
+                        </button>
+                        <span class="toolbar-sep"></span>
+                        <label for="fileInput" class="lobby-badge-btn" title="Upload a CSV to this lobby">
+                            <img src="assets/csv_dark.svg" alt="">Upload data-set
+                        </label>
+                        <input type="file" id="fileInput" class="file-input" accept=".csv,text/csv"/>
+                        <button id="exportLayoutButton" class="lobby-badge-btn" title="Download the plot layout as a file">
+                            <img src="assets/download_dark.svg" alt="">Save layout
+                        </button>
+                        <label for="layoutInput" class="lobby-badge-btn" title="Load a layout file">
+                            <img src="assets/upload_dark.svg" alt="">Load layout
+                        </label>
+                        <input type="file" id="layoutInput" class="file-input" accept=".json,text/json"/>
+                        <span class="toolbar-sep"></span>
+                        <button id="leave-lobby" class="lobby-badge-btn" title="Back to the lobby list">Leave</button>
+                    </div>
                 </div>
 
             </div>
@@ -79,17 +68,46 @@
 
 
         <div id="app-view">
-            <section id="landing">
-                <h1>Explore data together, in the browser</h1>
-                <p>
-                    PlotTwist lets several people explore related CSV tables at the same time.
-                    Brush a region in any plot and the matching rows light up in every other plot,
-                    on your screen and on everyone else's.
-                </p>
-                <div class="landing-video">
-                    <video src="assets/demo/plottwist-demo.mp4" controls preload="metadata"></video>
-                </div>
-            </section>
+            <div id="landing-page">
+                <section id="landing">
+                    <h1>Explore data together, in the browser</h1>
+                    <p>
+                        PlotTwist lets several people explore related CSV tables at the same time.
+                        Brush a region in any plot and the matching rows light up in every other plot,
+                        on your screen and on everyone else's.
+                    </p>
+                    <div class="landing-video">
+                        <video src="assets/demo/plottwist-demo.mp4" controls preload="metadata"></video>
+                    </div>
+                </section>
+
+                <aside id="landing-side">
+                    <div class="landing-card landing-demos">
+                        <button id="demo-olympic" class="top-bar-button">
+                            Olympic Demo&nbsp;
+                            <img src="assets/launch_icon.svg" class="csv-icon" alt="">
+                        </button>
+                        <button id="demo-airQuality" class="top-bar-button">
+                            Air Quality Demo&nbsp;
+                            <img src="assets/launch_icon.svg" class="csv-icon" alt="">
+                        </button>
+                    </div>
+
+                    <div class="landing-card landing-lobbies">
+                        <div class="landing-lobbies-head">
+                            <span class="group-title">Lobbies</span>
+                            <span id="lobby-count" class="landing-muted"></span>
+                        </div>
+                        <form id="create-lobby-form" class="create-lobby-form">
+                            <input id="create-lobby-name" type="text" maxlength="60"
+                                   placeholder="New lobby name" autocomplete="off" aria-label="New lobby name">
+                            <button type="submit" class="plot-button create-plot-button">Create</button>
+                        </form>
+                        <p id="lobby-list-state" class="landing-muted"></p>
+                        <div id="lobby-list"></div>
+                    </div>
+                </aside>
+            </div>
             <div class="app-loading"><span class="spinner"></span>Loading…</div>
             <div id="grid-container">
                 <div id="plotsContainer"></div>
@@ -101,25 +119,42 @@
 
         <div class="menu-wrapper">
             <div class="group-component">
-                <div class="group-component-inner">
-                    <span class="group-title">
-                    Cross data-set links
-                    </span>
+                <div class="menu-tabs">
+                    <button data-tab="links" class="active">Links</button>
+                    <button data-tab="datasets">Data-sets</button>
+                </div>
 
-                    <div class="group-component-buttons">
-                        <button id="and-btn">And</button>
-                        <button id="or-btn">Or</button>
+                <div id="links-pane" class="menu-pane active">
+                    <div class="group-component-inner">
+                        <span class="group-title">
+                        Cross data-set links
+                        </span>
+
+                        <div class="group-component-buttons">
+                            <button id="and-btn">And</button>
+                            <button id="or-btn">Or</button>
+                        </div>
+                    </div>
+
+                    <div id="groups-list"></div>
+
+                    <div class="add-group-container">
+                        <label for="field-group-name">Link: </label>
+                        <select id="field-group-name">
+                        </select>
+                        <button id="group-name-submit">Add Link</button>
                     </div>
                 </div>
 
-
-                <div id="groups-list"></div>
-
-                <div class="add-group-container">
-                    <label for="field-group-name">Link: </label>
-                    <select id="field-group-name">
-                    </select>
-                    <button id="group-name-submit">Add Link</button>
+                <div id="datasets-pane" class="menu-pane">
+                    <div class="group-component-inner">
+                        <span class="group-title">Lobby data-sets</span>
+                    </div>
+                    <div id="datasets-list"></div>
+                    <div class="menu-footer">
+                        <label for="fileInputPanel" class="menu-footer-btn">Upload data-set</label>
+                        <input type="file" id="fileInputPanel" class="file-input" accept=".csv,text/csv"/>
+                    </div>
                 </div>
             </div>
 
@@ -128,10 +163,6 @@
                 <!--Field Groups-->
             </button>
         </div>
-
-        <button id="kill-session-btn" title="Reset session">
-            <img src="assets/reset_icon.svg" alt="Reset session">
-        </button>
 
         <script type="module" src="/js/main.js"></script>
     </body>

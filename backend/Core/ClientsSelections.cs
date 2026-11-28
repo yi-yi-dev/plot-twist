@@ -68,6 +68,23 @@ public class ClientsSelections {
         }
     }
 
+    /// <summary>Drops a removed dataset from every client's stored selection.</summary>
+    public void RemoveDataSet(string name)
+    {
+        lock (_selectionsLock)
+        {
+            foreach (var id in _selectionsPerClients.Keys.ToList())
+            {
+                var sel = _selectionsPerClients[id];
+                if (sel.selectionPerDataSet == null) continue;
+                _selectionsPerClients[id] = new ClientSelection
+                {
+                    selectionPerDataSet = sel.selectionPerDataSet.Where(d => d.dataSetName != name).ToArray()
+                };
+            }
+        }
+    }
+
     public void RemoveClient(int socketId) {
         lock (_selectionsLock)
         {

@@ -1,5 +1,7 @@
 import { showOffErrorMsg } from "./crossDataSetLinksTable.js";
-import { analyzeFieldType } from "../plots/plotsUtils/fieldTypeCheck.js";
+
+// Set by createEmptyGrid; needed to rebuild cells after a data-set is removed.
+let gridEventsCoordinatorRef = null;
 
 export function loadLayout(layoutData, eventsCoordinatorRef) {
     let gridSize = { col: 3, row: 3 };
@@ -147,16 +149,21 @@ function createPlotWithErrorHandling(selectedPlot, plotCoordinator, gridPos, plo
 }
 
 function createFieldSelectionMenu(selectedPlot, dataSetName, gridPos, TODO, eventsCoordinatorRef) {
-    let plotTypes = eventsCoordinatorRef.eventsCoordinator.plotTypes();
-    const dataSetNames = eventsCoordinatorRef.eventsCoordinator.localDataSetNames();
-    if (!dataSetNames.includes(dataSetName)) dataSetName = dataSetNames[0];
-    let plotCoordinator = eventsCoordinatorRef.eventsCoordinator.getDataSetPlotCoordinator(dataSetName);
+    const eventsCoordinator = eventsCoordinatorRef.eventsCoordinator;
+    let plotTypes = eventsCoordinator.plotTypes();
+    // Every data-set of the lobby can be chosen; the ones not loaded in this view ask first.
+    const loadedNames = eventsCoordinator.localDataSetNames();
+    const dataSetNames = eventsCoordinator.lobbyDataSetNames();
+    for (const name of loadedNames) if (!dataSetNames.includes(name)) dataSetNames.push(name);
+    if (!dataSetNames.includes(dataSetName)) dataSetName = loadedNames[0] ?? dataSetNames[0];
+    let plotCoordinator = eventsCoordinator.getDataSetPlotCoordinator(dataSetName);
     let col = gridPos.col;
     let row = gridPos.row;
     const gridCell = document.getElementById(`grid-cell-${col}-${row}`);
 
     const plotOptionsDiv = document.createElement("div");
     plotOptionsDiv.classList.add("plot-fields-selection-menu");
+    plotOptionsDiv.dataset.dataSet = dataSetName ?? "";
 
     const plotFieldsContainer = document.createElement("div");
     plotFieldsContainer.classList.add("plot-fields-container");
@@ -165,20 +172,32 @@ function createFieldSelectionMenu(selectedPlot, dataSetName, gridPos, TODO, even
     let selectedFields = new Map();
     let selectedCheckBoxes = new Map();
 
-    if (dataSetNames.length > 1) {
+    const reopen = (name) => {
+        if (plotOptionsDiv.parentNode) gridCell.removeChild(plotOptionsDiv);
+        createFieldSelectionMenu(selectedPlot, name, gridPos, null, eventsCoordinatorRef);
+    };
+    const addBackButton = (container) => {
+        const cancelButton = document.createElement("button");
+        cancelButton.textContent = "Back";
+        cancelButton.classList.add("plot-button", "cancel-button");
+        cancelButton.addEventListener("click", () => {
+            gridCell.removeChild(plotOptionsDiv);
+            createPlotTypeSelectionMenu(null, gridPos, plotTypes, eventsCoordinatorRef);
+        });
+        container.appendChild(cancelButton);
+    };
+
+    if (dataSetNames.length > 1 || (dataSetName && !plotCoordinator)) {
         const dataSetSelect = document.createElement("select");
         dataSetSelect.classList.add("field-select-dropDown");
         dataSetNames.forEach((name) => {
             const option = document.createElement("option");
             option.value = name;
-            option.text = name;
+            option.text = loadedNames.includes(name) ? name : `${name} (not loaded)`;
             dataSetSelect.appendChild(option);
         });
         dataSetSelect.value = dataSetName;
-        dataSetSelect.addEventListener("change", () => {
-            gridCell.removeChild(plotOptionsDiv);
-            createFieldSelectionMenu(selectedPlot, dataSetSelect.value, gridPos, null, eventsCoordinatorRef);
-        });
+        dataSetSelect.addEventListener("change", () => reopen(dataSetSelect.value));
 
         const label = document.createElement("label");
         label.textContent = "data-set";
@@ -186,6 +205,39 @@ function createFieldSelectionMenu(selectedPlot, dataSetName, gridPos, TODO, even
 
         plotFieldsContainer.appendChild(label);
         plotFieldsContainer.appendChild(dataSetSelect);
+    }
+
+    // No data-set to plot (empty lobby) or the chosen one is not loaded here: ask first.
+    if (!plotCoordinator) {
+        const notice = document.createElement("p");
+        notice.classList.add("cell-notice");
+        const buttons = document.createElement("div");
+        buttons.classList.add("fieldSelection-buttons-container");
+        addBackButton(buttons);
+
+        if (!dataSetName) {
+            notice.textContent = "This lobby has no data-sets yet. Upload a CSV to start.";
+        } else {
+            notice.textContent = `“${dataSetName}” is not loaded in your view yet. Load it to plot it.`;
+            const load = document.createElement("button");
+            load.textContent = "Load data-set";
+            load.classList.add("plot-button", "create-plot-button");
+            load.addEventListener("click", async () => {
+                load.disabled = true;
+                load.textContent = "Loading…";
+                const ok = await eventsCoordinator.loadDataSetFromServer(dataSetName);
+                if (ok) reopen(dataSetName);
+                else {
+                    load.disabled = false;
+                    load.textContent = "Load data-set";
+                }
+            });
+            buttons.appendChild(load);
+        }
+        plotFieldsContainer.appendChild(notice);
+        plotOptionsDiv.appendChild(buttons);
+        gridCell.appendChild(plotOptionsDiv);
+        return;
     }
 
     for (let i = 0; i < selectedPlot.fields.length; i++) {
@@ -200,14 +252,14 @@ function createFieldSelectionMenu(selectedPlot, dataSetName, gridPos, TODO, even
         }
 
         plotCoordinator.fields().forEach((field) => {
-            const data = plotCoordinator.entries();
-            const { isCategorical, isNumerical } = analyzeFieldType(data, field);
+            // Stored type, inferred once when the data-set was loaded (not on every menu).
+            const type = plotCoordinator.fieldType(field);
 
             let isValidField = false;
             if (selectedPlot.fields[i].fieldType === "numerical") {
-                isValidField = isNumerical;
+                isValidField = type === "numerical";
             } else if (selectedPlot.fields[i].fieldType === "categorical") {
-                isValidField = isCategorical;
+                isValidField = type === "categorical";
             }else{
                 isValidField = true;
             }
@@ -278,15 +330,7 @@ function createFieldSelectionMenu(selectedPlot, dataSetName, gridPos, TODO, even
     createButton.classList.add("plot-button", "create-plot-button");
 
     // Add the "back" button at the bottom
-    const cancelButton = document.createElement("button");
-    cancelButton.textContent = "Back";
-    cancelButton.classList.add("plot-button", "cancel-button");
-    cancelButton.addEventListener("click", () => {
-        gridCell.removeChild(plotOptionsDiv); // Remove the plot options menu
-        createPlotTypeSelectionMenu(null, gridPos, plotTypes, eventsCoordinatorRef); // Show plot type menu again
-    });
-
-    plotButtonsContainer.appendChild(cancelButton);
+    addBackButton(plotButtonsContainer);
     plotButtonsContainer.appendChild(createButton);
     plotOptionsDiv.appendChild(plotButtonsContainer);
     gridCell.appendChild(plotOptionsDiv);
@@ -366,6 +410,7 @@ export function createEmptyGridCell({ col, row }, eventsCoordinatorRef) {
  * creates the default plot-less 3x3 grid
  */
 export function createEmptyGrid(eventsCoordinatorRef, gridDimensions = { col: -1, row: -1 }) {
+    gridEventsCoordinatorRef = eventsCoordinatorRef;
     const containerId = "plotsContainer";
     const container = document.getElementById(containerId);
 
@@ -469,4 +514,55 @@ export function getGridElementsInfo() {
     }
 
     return gridInfoArray;
+}
+
+/** Puts an empty cell (with its "Add Plot" button) back at a grid position. */
+function resetGridCell(col, row) {
+    document.getElementById(`grid-cell-${col}-${row}`)?.remove();
+    if (gridEventsCoordinatorRef) createEmptyGridCell({ col, row }, gridEventsCoordinatorRef);
+}
+
+/**
+ * A data-set was removed from the lobby: each of its plots is replaced by a red notice in the
+ * same place (closing it leaves the cells empty), and cells with an open menu for it are reset.
+ */
+export function replacePlotsOfRemovedDataSet(name) {
+    const container = document.getElementById("plotsContainer");
+
+    for (const plotDiv of [...container.getElementsByClassName("plotAndDeleteButton-container")]) {
+        const info = JSON.parse(plotDiv.getAttribute("data-json"));
+        if (info.dataSet !== name) continue;
+
+        const notice = document.createElement("div");
+        notice.classList.add("dataset-removed-notice");
+        notice.style.gridColumn = plotDiv.style.gridColumn;
+        notice.style.gridRow = plotDiv.style.gridRow;
+        notice.style.width = plotDiv.style.width;
+        notice.style.height = plotDiv.style.height;
+
+        const close = document.createElement("button");
+        close.classList.add("dataset-removed-close");
+        close.title = "Close";
+        close.setAttribute("aria-label", "Close");
+        close.textContent = "✕";
+        close.addEventListener("click", () => notice.remove());
+
+        const title = document.createElement("strong");
+        title.textContent = "Data-set removed";
+        const text = document.createElement("p");
+        text.textContent = `“${name}” was removed from the lobby, so this ${info.plotName ?? "plot"} can no longer be shown.`;
+
+        notice.append(close, title, text);
+        container.appendChild(notice);
+        plotDiv.remove();
+        resetGridCell(info.col, info.row);
+    }
+
+    // Cells in the middle of creating a plot for that data-set go back to "Add Plot".
+    for (const menu of [...container.querySelectorAll(".plot-fields-selection-menu")]) {
+        if (menu.dataset.dataSet !== name) continue;
+        const cell = menu.closest(".grid-cell");
+        const [, col, row] = cell.id.match(/grid-cell-(\d+)-(\d+)/);
+        resetGridCell(Number(col), Number(row));
+    }
 }

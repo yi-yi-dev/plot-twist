@@ -11,4 +11,6 @@ public struct Message
     public Link[]? links { get; set; }
     public string? linksOperator { get; set; }
     public DataSetSelectionById[]? dataSetCrossSelection { get; set; }
+    // "dataSetRemoved": the dataset that was removed from the lobby
+    public string? removedDataSet { get; set; }
 }

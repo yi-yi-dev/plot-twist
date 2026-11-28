@@ -22,7 +22,6 @@ public class CrossDataSetLinks {
     private List<DataSetInfo> _dataSets = new List<DataSetInfo>();
     private HashSet<string> _datasetNames = new HashSet<string>();
     private Link[] links = [];
-    private int _dataSetId = -1;
     private string linkOperator = "And";
     private CrossDataSetSelections crossDataSetSelections;
     
@@ -41,24 +40,63 @@ public class CrossDataSetLinks {
         crossDataSetSelections = new CrossDataSetSelections();
     }
     
-    public int newDataSetId()
-    {
-        _dataSetId++;
-        return this._dataSetId;
-    }
-    
-    public void AddDataset(DataSetInfo dataset) {
+    /// <summary>
+    /// Adds a dataset, or returns the one already there: same name and same content -> the
+    /// existing one; same name and different content -> added as "name (2).csv", "name (3).csv"...
+    /// The color is the smallest index not in use, so colors are reused after a removal.
+    /// </summary>
+    public (DataSetInfo dataSet, bool added) AddDataset(DataSetInfo dataset) {
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(dataset.table)));
         lock (_sync)
         {
-            if (_datasetNames.Contains(dataset.name)) {
-                return;
+            var name = dataset.name;
+            for (int n = 2; _datasetNames.Contains(name); n++)
+            {
+                var existing = _dataSets.First(d => d.name == name);
+                if (existing.hash == hash) return (existing with { table = null }, false);
+                var ext = Path.GetExtension(dataset.name);
+                name = $"{dataset.name[..^ext.Length]} ({n}){ext}";
             }
 
-            dataset.dataSetColorIndex = this.newDataSetId();
+            dataset.name = name;
+            dataset.hash = hash;
+            int color = 0;
+            while (_dataSets.Any(d => d.dataSetColorIndex == color)) color++;
+            dataset.dataSetColorIndex = color;
             _dataSets.Add(dataset);
             _datasetNames.Add(dataset.name);
             crossDataSetSelections.AddDataset(dataset);
+            return (dataset with { table = null }, true);
         }
+    }
+
+    /// <summary>Removes a dataset. The links that used it stay, with that side empty (in error).</summary>
+    public bool RemoveDataset(string name)
+    {
+        lock (_sync)
+        {
+            if (!_datasetNames.Remove(name)) return false;
+            _dataSets.RemoveAll(d => d.name == name);
+            crossDataSetSelections.RemoveDataset(name);
+            for (int i = 0; i < links.Length; i++)
+            {
+                if (links[i].state.dataSet1 == name) links[i].state = links[i].state with { dataSet1 = null };
+                if (links[i].state.dataSet2 == name) links[i].state = links[i].state with { dataSet2 = null };
+            }
+            return true;
+        }
+    }
+
+    /// <summary>The whole dataset, with its rows, for the clients that load it.</summary>
+    public DataSetInfo? GetDataSet(string name)
+    {
+        lock (_sync) return _dataSets.FirstOrDefault(d => d.name == name) is { name: not null } d ? d : null;
+    }
+
+    public string[] DataSetNames()
+    {
+        lock (_sync) return _dataSets.Select(d => d.name).ToArray();
     }
 
     /// <summary>
@@ -79,7 +117,7 @@ public class CrossDataSetLinks {
             return getCrossSelections();
         }
     }
-    
+
 
     public List<DataSetSelectionById> getCrossSelections()
     {
@@ -285,7 +323,8 @@ public class CrossDataSetLinks {
         msg.type = "link";
         lock (_sync)
         {
-            msg.dataSet = this._dataSets.ToArray();
+            // only the metadata: clients load the rows of a dataset when they need them
+            msg.dataSet = this._dataSets.Select(d => d with { table = null }).ToArray();
             msg.links = (Link[])this.links.Clone();
             msg.linksOperator = this.linkOperator;
         }

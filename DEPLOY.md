@@ -6,7 +6,7 @@ El frontend se sirve con Apache en `http://IP-DEL-SERVIDOR/ComVisWeb/` y el back
 - El sitio es `http` (no `https`).
 - **Todo pasa por el puerto 80.** Apache sirve el frontend y reenvía al backend (que escucha solo en el propio servidor, en `127.0.0.1:5226`) dos rutas:
   - `/ComVisWeb/ws`: el WebSocket;
-  - `/ComVisWeb/api`: la API HTTP (estado).
+  - `/ComVisWeb/api`: la API HTTP (lobbies, datasets, estado).
 
   Así los clientes solo necesitan llegar al puerto 80, que es lo que casi cualquier red (la de la facultad incluida) deja pasar.
 - El frontend arma las URLs del backend a partir de la dirección de la página, así que no hay que configurar ninguna IP.
@@ -121,12 +121,12 @@ La configuración es **aditiva y se limita a `/ComVisWeb/ws` y `/ComVisWeb/api`*
 6. Probar el WebSocket a través de Apache (en el servidor):
 
    ```sh
-   curl -sS -i -N --http1.1 -m4 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" "http://127.0.0.1/ComVisWeb/ws" | head -8
+   curl -sS -i -N --http1.1 -m4 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" "http://127.0.0.1/ComVisWeb/ws?lobby=ZZZZZZ&cid=diag" | head -8
    ```
 
-   - Está bien si devuelve `HTTP/1.1 101 Switching Protocols`.
+   - Está bien si devuelve `HTTP/1.1 101 Switching Protocols` (seguido de "Lobby not found", porque ese lobby no existe).
    - Si devuelve `404`, el proxy no está haciendo el upgrade: revisar el bloque del paso 3 y que `proxy_wstunnel` esté habilitado (`sudo apache2ctl -M | grep proxy`).
-   - Para descartar el backend, probar lo mismo directo contra `http://127.0.0.1:5226/ws`.
+   - Para descartar el backend, probar lo mismo directo contra `http://127.0.0.1:5226/ws?...`.
 
 Para deshacerlo: `sudo a2disconf comvisweb && sudo systemctl reload apache2`.
 
@@ -173,11 +173,13 @@ Si el servidor se reinicia, la sesión desaparece y hay que repetir el paso 4.
 
 Después de actualizar el frontend, recargá la página en el navegador.
 
+Los lobbies viven en memoria: al reiniciar el backend se pierden, y quien estaba adentro vuelve a la pantalla de entrada con un aviso.
+
 ## Diagnosticar problemas de red
 
 - **Log:** la salida de consola del backend, dentro de la sesión de tmux (`tmux attach -t comvisweb`): conexiones y desconexiones de WebSockets y mensajes inválidos. Con systemd queda en `journalctl -u comvisweb`.
 - **La página carga pero no conecta** (en la consola del navegador, F12, el WebSocket falla; en `/var/log/apache2/access.log` aparece `GET /ComVisWeb/ws... 404` en `/var/log/apache2/access.log`): Apache no está reenviando el WebSocket. Ver el paso 6 de la sección 3.
-- **Estado:** `http://IP-DEL-SERVIDOR/ComVisWeb/api/health` (cantidad de clientes conectados).
+- **Estado:** `http://IP-DEL-SERVIDOR/ComVisWeb/api/health` (cantidad de lobbies y de clientes conectados).
 
 ## Opcional: systemd en lugar de tmux
 

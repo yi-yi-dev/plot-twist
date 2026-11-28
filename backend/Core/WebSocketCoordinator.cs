@@ -44,6 +44,9 @@ public class WebSocketCoordinator
         if (_webSockets.TryGetValue(id, out var connection)) connection.Initialized = true;
     }
 
+    public Task CloseAll(WebSocketCloseStatus status, string reason) =>
+        Task.WhenAll(_webSockets.Values.Select(c => c.CloseAsync(status, reason)));
+
     private static byte[] Serialize(Message message, bool ignoreNulls)
     {
         var options = new JsonSerializerOptions

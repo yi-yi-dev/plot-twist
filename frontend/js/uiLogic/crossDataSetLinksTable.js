@@ -3,7 +3,11 @@ import deleteIcon from '../../assets/delete_icon.svg';
 import { directFieldLink } from "./crossTableLinksWidgets/directFieldLink.js";
 import { bidirectionalFieldLink } from "./crossTableLinksWidgets/BidirectionalLink.js";
 
-export function showOffErrorMsg(errorMsg) {
+/**
+ * Shows a toast in the top-right corner. kind "error" (red, stays until closed) or "info"
+ * (neutral, closes itself after a few seconds).
+ */
+export function showOffErrorMsg(errorMsg, kind = "error") {
     let containerDiv = document.querySelector(".error-msg-container");
 
     if (!containerDiv) {
@@ -13,7 +17,7 @@ export function showOffErrorMsg(errorMsg) {
     }
 
     const messageDiv = document.createElement("div");
-    messageDiv.className = "error-msg";
+    messageDiv.className = kind === "info" ? "error-msg info-msg" : "error-msg";
     messageDiv.textContent = errorMsg;
 
     const closeButton = document.createElement("span");
@@ -31,6 +35,8 @@ export function showOffErrorMsg(errorMsg) {
     closeButton.appendChild(icon);
     messageDiv.appendChild(closeButton);
     containerDiv.appendChild(messageDiv);
+    if (kind === "info") setTimeout(() => messageDiv.remove(), 5000);
+    return messageDiv;
 }
 
 let linkUIWidgetsTypes = [

@@ -1,76 +1,63 @@
-import { PlotCoordinator } from "./plotCoordinator.js";
+import { PlotCoordinator, inferColumnType } from "./plotCoordinator.js";
 import { refreshLinkWidgetsErrorState, updateCrossDataSetLinkTable } from "../uiLogic/crossDataSetLinksTable.js";
-import { adjustBodyStyle } from "../uiLogic/gridUtils.js";
+import { adjustBodyStyle, replacePlotsOfRemovedDataSet } from "../uiLogic/gridUtils.js";
+import { showOffErrorMsg } from "../uiLogic/crossDataSetLinksTable.js";
+import { renderDataSetsPanel } from "../uiLogic/dataSetsPanel.js";
+import { confirmDialog } from "../uiLogic/dialog.js";
+import { navigate } from "./lobbyApi.js";
 
 // Waits between reconnection attempts (ms); the last one repeats.
 const RECONNECT_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 15000];
+// WebSocket close codes sent by the server (see LobbyApi.cs)
+const CLOSE_LOBBY_NOT_FOUND = 4404;
+const CLOSE_LOBBY_DELETED = 4410;
 
 export class websocketCommunication {
     _plotCoordinatorPerDataSet = [];
 
     _plotsModules = null;
 
-    _url = null;
+    _baseUrl = null;
+    _api = null;
+    lobbyCode = null;
     _socket = null;
     _reconnectAttempt = 0;
     _reconnectTimer = null;
-    // The addDataSet message of each local data-set: sent again after reconnecting (the server
-    // ignores a data-set it already has, and gets it back if it restarted).
-    _dataSetMessages = {};
+    _leaving = false;
 
     _localSelectionPerDataset = {};
     _serverSelectionPerDataSet = [];
     _serverCrossSelectionPerDataSet;
 
-    _dataSets = [];
+    // The lobby's data-sets, as the server reports them: name -> {fields, dataSetColorIndex, columnTypes, length}
+    _dataSets = {};
 
     linkOperator = "And"
-    serverCreatedLinks = [
-        // {
-        //     type: "Direct Link",
-        //     id: 1,
-        //     state: {
-        //         dataSet1: "demo",
-        //         dataSet2: null,
-        //         inputField: ""
-        //     },
-        //     isError: true,
-        // },
-        // {
-        //     type: "Bidirectional Link",
-        //     id: 2,
-        //     state: {
-        //             dataSet1: "demo",
-        //             dataSet2: "demo",
-        //             inputField: ""
-        //         },
-        //     isError: false,
-        // }
-    ];
+    serverCreatedLinks = [];
 
-    _dataSetWaiters = [];
-
+    // The server's list is the truth: data-sets removed from the lobby disappear from it.
     _mergeServerDataSets(serverDataSets) {
+        this._dataSets = {};
         for (const ds of serverDataSets) {
-            this._dataSets[ds.name] = { fields: ds.fields, dataSetColorIndex: ds.dataSetColorIndex };
+            this._dataSets[ds.name] = {
+                fields: ds.fields,
+                dataSetColorIndex: ds.dataSetColorIndex,
+                columnTypes: ds.columnTypes,
+                length: ds.length,
+            };
         }
+        renderDataSetsPanel(this);
     }
 
-    whenServerHasDataSets(names) {
-        return new Promise(resolve => this._dataSetWaiters.push({ names, resolve }));
-    }
-
-    _resolveDataSetWaiters(serverDataSets) {
-        const known = new Set(serverDataSets.map(ds => ds.name));
-        this._dataSetWaiters = this._dataSetWaiters.filter(({ names, resolve }) => {
-            if (!names.every(name => known.has(name))) return true;
-            resolve();
-            return false;
-        });
+    _isOpen() {
+        return this._socket && this._socket.readyState === WebSocket.OPEN;
     }
 
     sendUpdatedLinks(){
-        if (!this._socket || this._socket.readyState !== WebSocket.OPEN) return;
+        if (!this._isOpen()) {
+            showOffErrorMsg("Not connected to the server: the link change was not sent");
+            return;
+        }
 
         let msg = {
             type: "link",
@@ -81,15 +68,17 @@ export class websocketCommunication {
         this._socket.send(JSON.stringify(msg));
     }
 
-    constructor(plots, url) {
+    constructor(plots, baseUrl, lobbyCode, api) {
         this._plotsModules = plots;
-        this._url = url;
+        this._baseUrl = baseUrl;
+        this.lobbyCode = lobbyCode;
+        this._api = api;
     }
 
     sendSelection(selection, dsName) {
         this._localSelectionPerDataset[dsName] = selection;
         // While disconnected the selection is only kept: it is sent again when reconnecting.
-        if (this._socket.readyState === WebSocket.OPEN) this._sendLocalSelection();
+        if (this._isOpen()) this._sendLocalSelection();
     }
 
     // Sends the whole local selection. It is a full state, so sending it again is harmless.
@@ -113,20 +102,19 @@ export class websocketCommunication {
 
         // Reconnect right away when the network comes back or the tab is shown again.
         const reconnectNow = () => {
-            if (this._socket.readyState !== WebSocket.CLOSED) return;
+            if (this._leaving || this._socket.readyState !== WebSocket.CLOSED) return;
             this._connect();
         };
         window.addEventListener("online", reconnectNow);
         document.addEventListener("visibilitychange", () => {
             if (document.visibilityState === "visible") reconnectNow();
         });
-        document.getElementById("slide-menu-btn").style.display = "flex";
     }
 
     _connect() {
         clearTimeout(this._reconnectTimer);
         this._reconnectTimer = null;
-        const url = new URL("ws", this._url);
+        const url = new URL(`ws?lobby=${encodeURIComponent(this.lobbyCode)}`, this._baseUrl);
         url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
         const socket = new WebSocket(url);
         this._socket = socket;
@@ -134,17 +122,13 @@ export class websocketCommunication {
         socket.onopen = () => {
             this._reconnectAttempt = 0;
             socket.send(JSON.stringify({ type: "addClient" }));
-            for (const msg of Object.values(this._dataSetMessages)) socket.send(JSON.stringify(msg));
             if (Object.keys(this._localSelectionPerDataset).length) this._sendLocalSelection();
         };
 
         socket.onmessage = ({ data }) => {
             const msg = JSON.parse(data);
-            // console.log(`Received ${msg.type}`);
-            // console.log(msg);
 
             if (msg.type === "selection") {
-                // console.log(msg.clientsSelections);
                 let selection = msg.clientsSelections[0].selectionPerDataSet;
                 this._serverSelectionPerDataSet = selection;
                 this.updateStateOfPlotCoordinators();
@@ -152,86 +136,152 @@ export class websocketCommunication {
                 this.serverCreatedLinks = msg.links;
                 this.linkOperator = msg.linksOperator;
                 this._mergeServerDataSets(msg.dataSet);
-                // console.log("Received selection");
-                // console.log(this._dataSets);
                 updateCrossDataSetLinkTable({ eventsCoordinator: this }, false);
+                this.updateStateOfPlotCoordinators();
             }else if (msg.type === "crossSelection") {
                 this._serverCrossSelectionPerDataSet = msg.dataSetCrossSelection;
-                // console.log(`Received ${msg.type}`);
-                // console.log(this._serverCrossSelectionPerDataSet);
                 this.updateStateOfPlotCoordinators()
             }else if (msg.type === "linkUpdate"){
                 this.serverCreatedLinks = msg.links;
                 this.linkOperator = msg.linksOperator;
                 this._mergeServerDataSets(msg.dataSet);
                 refreshLinkWidgetsErrorState({ eventsCoordinator: this });
-                this._resolveDataSetWaiters(msg.dataSet);
+            } else if (msg.type === "dataSetRemoved") {
+                this._onDataSetRemoved(msg.removedDataSet);
             }
             adjustBodyStyle();
         };
 
         socket.onclose = (event) => {
-            if (socket !== this._socket) return;
-            if (event.reason === "Server reset") {
-                location.reload();
-                return;
-            }
+            if (socket !== this._socket || this._leaving) return;
+            if (event.code === CLOSE_LOBBY_DELETED) return this._leave("This lobby was deleted");
+            // Lobbies live in the server's memory: after a restart they are gone.
+            if (event.code === CLOSE_LOBBY_NOT_FOUND) return this._leave("This lobby no longer exists");
+
             // Reconnect with a growing wait, with some randomness so clients do not all retry at once.
             const delay = RECONNECT_DELAYS_MS[Math.min(this._reconnectAttempt++, RECONNECT_DELAYS_MS.length - 1)];
             this._reconnectTimer = setTimeout(() => this._connect(), delay * (0.75 + Math.random() / 2));
         };
     }
 
+    _leave(message) {
+        this._leaving = true;
+        navigate({ flash: message });
+    }
+
     plotTypes() {
         return this._plotsModules;
     }
 
-    sendDataSetInfo(dataSet, dataSetName) {
-        let pc = this.getDataSetPlotCoordinator(dataSetName);
-
-        // Find the current highest dataSetColorIndex
-        const currentIndices = Object.values(this._dataSets).map(ds => ds.dataSetColorIndex ?? -1);
-        let nextIndex = currentIndices.length ? Math.max(...currentIndices) + 1 : 0;
-        this._dataSets[dataSetName] = {
-            fields: pc.fields(),
-            dataSetColorIndex: nextIndex,
-        };
-
-        // Early return for empty dataset (keeps behavior sensible regardless of socket state)
-        if (!dataSet.length) {
-            this.updateStateOfPlotCoordinators();
-            return { columns: [], rows: [] };
+    /**
+     * Uploads a data-set to the lobby (over HTTP, gzip-compressed) and loads it in this view.
+     * The server keeps the existing one if it is the same file, and renames a different file with
+     * the same name ("x (2).csv").
+     */
+    async uploadAndAddDataSet(entries, requestedName) {
+        if (!entries.length) {
+            showOffErrorMsg(`"${requestedName}" has no rows`);
+            return;
         }
-
-        const columns = Object.keys(dataSet[0]);
-        const rows = dataSet.map(obj =>
+        const columns = Object.keys(entries[0]);
+        const rows = entries.map(obj =>
             columns.map(key => (typeof obj[key] === 'number' ? obj[key] : String(obj[key])))
         );
+        const json = JSON.stringify({
+            name: requestedName,
+            fields: columns,
+            columnTypes: Object.fromEntries(columns.map(c => [c, inferColumnType(entries, c)])),
+            table: { columns, rows },
+            length: entries.length,
+        });
+        const body = await new Response(
+            new Blob([json]).stream().pipeThrough(new CompressionStream("gzip"))
+        ).arrayBuffer();
 
-        const msg = {
-            type: "addDataSet",
-            dataSet: [
-                {
-                    name: dataSetName,
-                    fields: pc.fields(),
-                    table: { columns, rows },
-                    length: pc.entries().length,
-                }
-            ],
-        };
-
-        this._dataSetMessages[dataSetName] = msg;
-        if (this._socket.readyState === WebSocket.OPEN) this._socket.send(JSON.stringify(msg));
-
-        this.updateStateOfPlotCoordinators();
+        let res;
+        try {
+            res = await this._api.uploadDataSet(this.lobbyCode, body,
+                { "Content-Type": "application/json", "Content-Encoding": "gzip" });
+        } catch {
+            showOffErrorMsg(`Could not upload "${requestedName}": the server is not reachable`);
+            return;
+        }
+        if (!res.ok) {
+            showOffErrorMsg(`Could not upload "${requestedName}": ${res.body?.error ?? `error ${res.status}`}`);
+            return;
+        }
+        const meta = res.body.dataSet;
+        if (meta.name !== requestedName) {
+            showOffErrorMsg(`A different "${requestedName}" is already in the lobby: this one was added as "${meta.name}"`, "info");
+        }
+        if (!this.getDataSetPlotCoordinator(meta.name)) this.addDataSet(entries, meta.name, meta);
     }
 
-    addDataSet(dataSet, dataSetName, broadcastSelection = true) {
+    /** Downloads a data-set of the lobby and loads it in this view. Returns true on success. */
+    async loadDataSetFromServer(name) {
+        let res;
+        try {
+            res = await this._api.getDataSet(this.lobbyCode, name);
+        } catch {
+            showOffErrorMsg(`Could not load "${name}": the server is not reachable`);
+            return false;
+        }
+        if (!res.ok) {
+            showOffErrorMsg(`Could not load "${name}"`);
+            return false;
+        }
+        const columns = res.body.table.columns;
+        const entries = res.body.table.rows.map(row =>
+            Object.fromEntries(columns.map((column, i) => [column, row[i]]))
+        );
+        entries.columns = columns; // same shape as d3.csvParse's output
+        if (!this.getDataSetPlotCoordinator(name)) this.addDataSet(entries, name, res.body);
+        return true;
+    }
+
+    /** Asks for confirmation and removes a data-set from the lobby, for everyone. */
+    async removeDataSetFromLobby(name) {
+        const ok = await confirmDialog({
+            title: `Remove “${name}” from the lobby?`,
+            message: "It is removed for everyone in the lobby. Its plots are replaced by a notice"
+                + " and the links that use it are left with that data-set empty.",
+            confirmLabel: "Remove",
+            danger: true,
+        });
+        if (!ok) return;
+        try {
+            const res = await this._api.removeDataSet(this.lobbyCode, name);
+            if (!res.ok) showOffErrorMsg(`Could not remove "${name}"`);
+        } catch {
+            showOffErrorMsg(`Could not remove "${name}": the server is not reachable`);
+        }
+        // The rest happens when the server's "dataSetRemoved" message arrives.
+    }
+
+    _onDataSetRemoved(name) {
+        replacePlotsOfRemovedDataSet(name);
+        this._plotCoordinatorPerDataSet = this._plotCoordinatorPerDataSet.filter(pc => pc.dsName !== name);
+        delete this._dataSets[name];
+        if (name in this._localSelectionPerDataset) {
+            delete this._localSelectionPerDataset[name];
+            if (this._isOpen()) this._sendLocalSelection();
+        }
+        renderDataSetsPanel(this);
+    }
+
+    /** Loads a data-set in this view. meta is the server's description of it. */
+    addDataSet(dataSet, dataSetName, meta, broadcastSelection = true) {
+        this._dataSets[dataSetName] = {
+            fields: meta.fields,
+            dataSetColorIndex: meta.dataSetColorIndex,
+            columnTypes: meta.columnTypes,
+            length: meta.length,
+        };
         const existingIndex = this._plotCoordinatorPerDataSet.findIndex(pc => pc.dsName === dataSetName);
 
         // Create new PlotCoordinator
         const plotCoordinator = new PlotCoordinator();
-        plotCoordinator.init(dataSet, dataSetName);
+        plotCoordinator.init(dataSet, dataSetName, meta.columnTypes);
         if(broadcastSelection){
             plotCoordinator.onSelectionDo((selection, name) => {
                 this.sendSelection(selection, name);
@@ -245,9 +295,9 @@ export class websocketCommunication {
             this._plotCoordinatorPerDataSet.unshift(plotCoordinator);
         }
 
-        this.sendDataSetInfo(dataSet, dataSetName);
         this.updateStateOfPlotCoordinators();
-        updateCrossDataSetLinkTable({ eventsCoordinator: this });
+        updateCrossDataSetLinkTable({ eventsCoordinator: this }, false);
+        renderDataSetsPanel(this);
     }
 
     updateStateOfPlotCoordinators() {
@@ -270,7 +320,7 @@ export class websocketCommunication {
                 }
             }
 
-            let dataSetColorIndex = this._dataSets[dsName].dataSetColorIndex;
+            let dataSetColorIndex = this._dataSets[dsName]?.dataSetColorIndex ?? 0;
             plotCoordinator.updateDefaultColor(dataSetColorIndex);
             const colorsPerDataSet = Object.fromEntries(
                 Object.entries(this._dataSets).map(([name, value]) => [name, value.dataSetColorIndex])
@@ -287,8 +337,7 @@ export class websocketCommunication {
             let dataSet = jsonData.dataSet;
             if(dataSet){
                 const matchingPlot = this._plotCoordinatorPerDataSet.find(p => p.dsName === dataSet);
-                let color = matchingPlot.dataSetColor();
-                element.style.borderColor = color;
+                if (matchingPlot) element.style.borderColor = matchingPlot.dataSetColor();
             }
         }
     }
@@ -299,6 +348,11 @@ export class websocketCommunication {
 
     localDataSetNames() {
         return this._plotCoordinatorPerDataSet.map(pc => pc.dsName);
+    }
+
+    /** Every data-set of the lobby, loaded in this view or not. */
+    lobbyDataSetNames() {
+        return Object.keys(this._dataSets);
     }
 
     removeAllPlots() {

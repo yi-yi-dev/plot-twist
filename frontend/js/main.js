@@ -2,7 +2,8 @@ import { scatterPlot } from "./plots/scatterPlot.js";
 import { parallelCoordinates } from "./plots/parallelCoordinates.js";
 import { histogram } from "./plots/histogram.js";
 import { barPlot } from "./plots/barPlot.js";
-import { initializeUI } from "./uiLogic/initUI.js";
+import { initializeLobby } from "./uiLogic/initUI.js";
+import { initializeLanding } from "./uiLogic/landing.js";
 import { ejemploTabla } from "./plots/example.js";
 
 function run(){
@@ -18,8 +19,10 @@ function run(){
     let url = import.meta.env.DEV
         ? `${location.protocol}//${location.hostname}:5226/`
         : new URL("./", location.href).href;
-    initializeUI(plots, url);
+    const params = new URLSearchParams(location.search);
+    const lobby = params.get("lobby");
+    if (lobby) initializeLobby(plots, url, lobby, params.get("demo"));
+    else initializeLanding(url);
 }
 
 run();
-

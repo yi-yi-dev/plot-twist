@@ -1,6 +1,5 @@
 using System.Net.WebSockets;
 using System.Text;
-using System.Collections.Concurrent;
 using plot_twist_back_end.Core;
 
 namespace plot_twist_back_end;
@@ -14,6 +13,7 @@ public static class PlotTwistBackEnd
         builder.WebHost.ConfigureKestrel(options =>
         {
             options.Listen(System.Net.IPAddress.Parse(bindAddress), port);
+            options.Limits.MaxRequestBodySize = 1024L * 1024 * 1024; // dataset uploads
         });
 
         // Enable CORS
@@ -27,83 +27,42 @@ public static class PlotTwistBackEnd
                     .AllowAnyMethod();
             });
         });
+        // Datasets travel compressed: gzip uploads and compressed downloads.
+        services.AddRequestDecompression();
+        services.AddResponseCompression(options => options.MimeTypes = ["application/json"]);
 
         var app = builder.Build();
         app.UseCors("AllowRequestFromAnyOrigin");
+        app.UseRequestDecompression();
+        app.UseResponseCompression();
         app.UseWebSockets();
 
-        // Mutable instances so the reset endpoint can replace them
-        var wsCoordinator = new WebSocketCoordinator();
-        var links = new CrossDataSetLinks(wsCoordinator);
-        var selections = new ClientsSelections(wsCoordinator, links);
-        var messageHandler = new MessageHandler(selections, links, wsCoordinator);
+        var lobbies = new LobbyManager();
 
-        // Track active WebSocket objects so we can close them during reset
-        var activeSockets = new ConcurrentDictionary<int, WebSocket>();
-        var resetLock = new object();
-
-        // Reset endpoint: closes active sockets (best-effort) and re-instantiates the 4 classes.
-        app.MapGet("/api/health", () => new { status = "ok", clients = wsCoordinator.Count });
-
-        app.MapPost("/api/reset", async (HttpContext context) =>
+        app.MapGet("/api/health", () => new
         {
-            lock (resetLock)
-            {
-                // Close all tracked WebSockets (best-effort)
-                var sockets = activeSockets.Values.ToList();
-                foreach (var ws in sockets)
-                {
-                    try
-                    {
-                        if (ws.State == WebSocketState.Open)
-                        {
-                            // Synchronously await is not allowed inside lock, so schedule close tasks to run after releasing the lock.
-                        }
-                    }
-                    catch
-                    {
-                        // ignore
-                    }
-                }
-            }
-
-            // Recreate core instances first so clients reconnecting after the close reach the fresh state
-            var socketsToClose = activeSockets.Values.ToList();
-            lock (resetLock)
-            {
-                activeSockets.Clear();
-
-                wsCoordinator = new WebSocketCoordinator();
-                links = new CrossDataSetLinks(wsCoordinator);
-                selections = new ClientsSelections(wsCoordinator, links);
-                messageHandler = new MessageHandler(selections, links, wsCoordinator);
-            }
-
-            foreach (var ws in socketsToClose)
-            {
-                try
-                {
-                    if (ws.State == WebSocketState.Open)
-                        ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "Server reset", CancellationToken.None).GetAwaiter().GetResult();
-                }
-                catch
-                {
-                    // ignore
-                }
-            }
-
-            context.Response.StatusCode = 200;
-            await context.Response.WriteAsync("Reset completed");
+            status = "ok",
+            lobbies = lobbies.All.Count,
+            clients = lobbies.All.Sum(l => l.Handler.wsCoordinator.Count),
         });
+        LobbyApi.Map(app, lobbies);
 
-        // WebSocket request handling
+        // WebSocket request handling: /ws?lobby=<code>
         app.Use(async (HttpContext context, RequestDelegate next) =>
         {
             if (context.WebSockets.IsWebSocketRequest)
             {
                 using var webSocket = await context.WebSockets.AcceptWebSocketAsync(
                     new WebSocketAcceptContext { DangerousEnableCompression = true });
-                await HandleWebSocketCommunication(webSocket, messageHandler, activeSockets);
+                var lobby = lobbies.Get(context.Request.Query["lobby"]);
+                if (lobby == null)
+                {
+                    // e.g. the server restarted (lobbies live in memory) or the lobby was deleted
+                    await webSocket.CloseOutputAsync((WebSocketCloseStatus)LobbyApi.LobbyNotFoundCloseCode,
+                        "Lobby not found", CancellationToken.None);
+                    return;
+                }
+                await HandleWebSocketCommunication(webSocket, lobby.Handler);
             }
             else
             {
@@ -114,15 +73,12 @@ public static class PlotTwistBackEnd
         app.Run();
     }
 
-    private static async Task HandleWebSocketCommunication(WebSocket webSocket, MessageHandler messageHandler, ConcurrentDictionary<int, WebSocket> activeSockets)
+    private static async Task HandleWebSocketCommunication(WebSocket webSocket, MessageHandler messageHandler)
     {
         var connection = messageHandler.wsCoordinator.AddWebSocket(webSocket);
         int socketId = connection.Id;
         var sendLoop = connection.RunSendLoopAsync();
         Console.WriteLine($"New WebSocket connection with id: {socketId}");
-
-        // Track this WebSocket so reset endpoint can close it
-        activeSockets.TryAdd(socketId, webSocket);
 
         try
         {
@@ -141,7 +97,7 @@ public static class PlotTwistBackEnd
 
                         if (result.CloseStatus.HasValue)
                         {
-                            await webSocket.CloseAsync(result.CloseStatus.Value, result.CloseStatusDescription, CancellationToken.None);
+                            await webSocket.CloseOutputAsync(result.CloseStatus.Value, result.CloseStatusDescription, CancellationToken.None);
                             return;
                         }
 
@@ -173,24 +129,8 @@ public static class PlotTwistBackEnd
         {
             connection.Stop();
             await sendLoop;
-            try
-            {
-                if (webSocket.State != WebSocketState.Closed && webSocket.State != WebSocketState.Aborted)
-                    await webSocket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Closing", CancellationToken.None);
-            }
-            catch (WebSocketException)
-            {
-                Console.WriteLine($"Connection {socketId} closed unexpectedly.");
-            }
-            finally
-            {
-                // Clean up using the messageHandler instance that was handling this connection
-                await messageHandler.RemoveClientAsync(socketId);
-                Console.WriteLine($"WebSocket with id {socketId} closed");
-
-                // Remove from our tracking dictionary
-                activeSockets.TryRemove(socketId, out _);
-            }
+            await messageHandler.RemoveClientAsync(socketId);
+            Console.WriteLine($"WebSocket with id {socketId} closed");
         }
     }
 }
