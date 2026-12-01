@@ -61,6 +61,11 @@
                         <span class="toolbar-sep"></span>
                         <button id="leave-lobby" class="lobby-badge-btn" title="Back to the lobby list">Leave</button>
                     </div>
+
+                    <button id="toolbar-more" class="lobby-badge-btn toolbar-more" title="More actions"
+                            aria-label="More actions" aria-expanded="false" aria-controls="toolbar-actions">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>
+                    </button>
                 </div>
 
             </div>
@@ -119,9 +124,14 @@
 
         <div class="menu-wrapper">
             <div class="group-component">
-                <div class="menu-tabs">
-                    <button data-tab="links" class="active">Links</button>
-                    <button data-tab="datasets">Data-sets</button>
+                <div class="menu-head">
+                    <div class="menu-tabs">
+                        <button data-tab="links" class="active">Links</button>
+                        <button data-tab="datasets">Data-sets</button>
+                    </div>
+                    <button id="menu-close" class="menu-close" title="Close" aria-label="Close the menu">
+                        <img src="assets/close_dark.svg" alt="">
+                    </button>
                 </div>
 
                 <div id="links-pane" class="menu-pane active">
@@ -158,11 +168,11 @@
                 </div>
             </div>
 
-            <button id="slide-menu-btn">
-                <img src="assets/link_tonedDownPurple.svg" alt="Group links button">
-                <!--Field Groups-->
-            </button>
         </div>
+
+        <button id="menu-edge-tab" class="menu-edge-tab" title="Open links and data-sets" aria-label="Open links and data-sets">
+            Links · Data-sets
+        </button>
 
         <script type="module" src="/js/main.js"></script>
     </body>

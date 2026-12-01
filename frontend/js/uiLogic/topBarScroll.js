@@ -25,36 +25,42 @@ export function initTopBarScroll() {
     });
 }
 
-export function initLinkMenuResize() {
-    const wrapper = document.querySelector('.menu-wrapper');
-    const btn     = document.getElementById('slide-menu-btn');
-    const VISIBLE_LEFT = 10;
-    const GAP = 8;
-
-    btn.addEventListener('click', () => {
-        const menuWidth = wrapper.querySelector('.group-component').offsetWidth;
-        if (wrapper.classList.contains('active')) {
-            // hide: shift left by (menu width + gap)
-            wrapper.style.left = `-${menuWidth + GAP - 8}px`;
-            wrapper.classList.remove('active');
-        } else {
-            // show: 10px from viewport
-            wrapper.style.left = `${VISIBLE_LEFT }px`;
-            wrapper.classList.add('active');
-        }
+/**
+ * Side menu (links and data-sets): the tab on the left edge opens it, the X or Escape closes it.
+ */
+export function initSideMenu() {
+    const tab = document.getElementById("menu-edge-tab");
+    const close = document.getElementById("menu-close");
+    const setOpen = (open) => {
+        document.body.classList.toggle("menu-open", open);
+        tab.setAttribute("aria-expanded", String(open));
+    };
+    tab.addEventListener("click", () => setOpen(true));
+    close.addEventListener("click", () => setOpen(false));
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && document.body.classList.contains("menu-open")) setOpen(false);
     });
-
-    window.addEventListener('resize',() => {
-        const menuWidth = wrapper.querySelector('.group-component').offsetWidth;
-        if (wrapper.classList.contains('active')) {
-            wrapper.style.left = `${VISIBLE_LEFT }px`;
-        } else {
-            wrapper.style.left = `-${menuWidth + GAP - 8}px`;
-        }
-    });
-
-    const menuWidth = wrapper.querySelector('.group-component').offsetWidth;
-    wrapper.style.left = `-${menuWidth + GAP - 8}px`;
 }
 
-
+/**
+ * On narrow screens the toolbar shows only the lobby name and a "more" button that opens the
+ * list of actions. Choosing an action, or clicking anywhere else, closes it.
+ */
+export function initToolbarMore() {
+    const more = document.getElementById("toolbar-more");
+    const actions = document.getElementById("toolbar-actions");
+    const setOpen = (open) => {
+        actions.classList.toggle("open", open);
+        more.setAttribute("aria-expanded", String(open));
+    };
+    more.addEventListener("click", (e) => {
+        e.stopPropagation();
+        setOpen(!actions.classList.contains("open"));
+    });
+    actions.addEventListener("click", (e) => {
+        if (e.target.closest(".lobby-badge-btn")) setOpen(false);
+    });
+    document.addEventListener("click", (e) => {
+        if (!actions.contains(e.target)) setOpen(false);
+    });
+}

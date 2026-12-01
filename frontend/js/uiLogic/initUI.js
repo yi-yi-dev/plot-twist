@@ -1,5 +1,5 @@
 import { csvParse } from "d3";
-import { initTopBarScroll, initLinkMenuResize } from "./topBarScroll.js";
+import { initTopBarScroll, initSideMenu, initToolbarMore } from "./topBarScroll.js";
 import { demoData, demoLayout } from "./demoLayout.js";
 import { airQualityDemoDataSets, airQualityDemoLayout } from "./airQualityDemo.js";
 import { showOffErrorMsg } from "./crossDataSetLinksTable.js";
@@ -51,7 +51,8 @@ export async function initializeLobby(plots, baseUrl, lobbyCode, demoKey) {
 
     initLobbyBadge(lobby?.name ?? lobbyCode, lobbyCode);
     initTopBarScroll();
-    initLinkMenuResize();
+    initSideMenu();
+    initToolbarMore();
     initMenuTabs();
     initExportLayout();
     initLoadLayout(websocketCommunicationRef);
