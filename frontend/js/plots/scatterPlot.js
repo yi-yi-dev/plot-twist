@@ -354,6 +354,7 @@ export class ScatterPlot {
         ctx.save();
         this._clipToPlotArea(ctx);
 
+        const byColor = new Map();
         for (const p of this.points) {
             const dsList = this.dataSetsOfRow(p.i);
             let chosen = null;
@@ -365,9 +366,18 @@ export class ScatterPlot {
             }
             if (!chosen) continue;
             const dsColor = colors[chosen] || this.fallbackColor(chosen);
+            let list = byColor.get(dsColor);
+            if (!list) byColor.set(dsColor, (list = []));
+            list.push(p);
+        }
+        const R = this.largeRadius;
+        for (const [color, list] of byColor) {
+            ctx.fillStyle = color;
             ctx.beginPath();
-            ctx.fillStyle = dsColor;
-            ctx.arc(p.x, p.y, this.largeRadius, 0, Math.PI * 2);
+            for (const p of list) {
+                ctx.moveTo(p.x + R, p.y);
+                ctx.arc(p.x, p.y, R, 0, Math.PI * 2);
+            }
             ctx.fill();
         }
 

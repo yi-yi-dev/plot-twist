@@ -328,6 +328,7 @@ export class ParallelCoordinates {
             allDataSets.filter((ds) => !hidden.has(ds))
         );
 
+        const byColor = new Map();
         for (let i = 0; i < this.data.length; i++) {
             const pl = this.polylines[i];
             if (!pl || pl.pts.length === 0) continue;
@@ -342,10 +343,20 @@ export class ParallelCoordinates {
             }
 
             if (!chosen) continue;
-
-            ctx.lineWidth = 0.8;
-            ctx.strokeStyle = colors[chosen] || this.fallbackColor(chosen);
-            this._strokePolyline(ctx, pl.pts);
+            const color = colors[chosen] || this.fallbackColor(chosen);
+            let list = byColor.get(color);
+            if (!list) byColor.set(color, (list = []));
+            list.push(pl.pts);
+        }
+        ctx.lineWidth = 0.8;
+        for (const [color, list] of byColor) {
+            ctx.strokeStyle = color;
+            ctx.beginPath();
+            for (const pts of list) {
+                ctx.moveTo(pts[0][0], pts[0][1]);
+                for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]);
+            }
+            ctx.stroke();
         }
     }
 
