@@ -888,70 +888,6 @@ body.menu-open .menu-wrapper {
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
 }
 
-.add-group-container{
-    padding-top: 10px;
-    flex-shrink: 0;
-    font-size: 14px;
-    color: rgba(52, 71, 103, 0.5);
-    font-weight: bold;
-    padding-left: 5px;
-    padding-right: 5px;
-    display: grid;
-    grid-template-columns: 50px ;
-    grid-template-rows: 1fr 1fr;
-    column-gap: 5px;
-    row-gap: 5px;
-}
-
-.add-group-container label {
-    grid-column: 1 / 2;
-    grid-row: 1 / 2;
-    align-self: center;
-    text-align: center;
-}
-
-.add-group-container select {
-    grid-column: 2 / 3;
-    grid-row: 1 / 2;
-    background-color: rgba(255, 255, 255, 0.7);
-    border: 1px solid #ddd;
-    border-radius: 8px;
-    padding: 8px;
-    font-size: 14px;
-    color: #344767;
-    outline: none;
-    transition: border-color 0.3s ease, box-shadow 0.3s ease;
-}
-
-.add-group-container select:focus {
-    border-color: #5C6BC0;
-    box-shadow: 0 0 4px rgba(92, 107, 192, 0.3);
-}
-
-.add-group-container button {
-    grid-column: 1 / 3;
-    grid-row: 2 / 3;
-    width: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 8px;
-    font-size: 13px;
-    font-weight: bold;
-    color: white;
-    border-radius: 10px;
-    border: none;
-    box-shadow: none;
-    cursor: pointer;
-    transition: background-color 0.3s ease, box-shadow 0.3s ease;
-    background-color: #5C6BC0;
-}
-
-.add-group-container button:hover {
-    background-color: #3F51B5;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
-}
-
 /**
 * Style for link elements
 */
@@ -1988,4 +1924,41 @@ body.menu-open .menu-edge-tab {
         min-width: 0;
         resize: none;
     }
+}
+
+/**
+* Link direction button, between the two data-sets of a link
+*/
+.link-direction {
+    display: flex;
+    justify-content: center;
+    margin: -6px 0;
+    position: relative;
+    z-index: 1;
+}
+
+.link-direction button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px 5px 8px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: bold;
+    color: #5C6BC0;
+    background-color: white;
+    border: 1px solid rgba(92, 107, 192, 0.35);
+    border-radius: 999px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+}
+
+.link-direction button:hover {
+    background-color: #eef0fa;
+}
+
+.link-direction svg {
+    width: 18px;
+    height: 18px;
 }

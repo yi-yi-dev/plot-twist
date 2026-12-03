@@ -5,6 +5,9 @@ import { csharp } from '@replit/codemirror-lang-csharp';
 import { githubLight } from '@fsegurai/codemirror-theme-github-light';
 import { autocompletion } from '@codemirror/autocomplete';
 
+const ARROW_BOTH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7l5-4 5 4M7 17l5 4 5-4M12 3v18"/></svg>';
+const ARROW_DOWN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M7 16l5 5 5-5"/></svg>';
+
 export class bidirectionalFieldLink {
     static UIWidgetName = 'Bidirectional Link';
     static _views = new Map();
@@ -133,10 +136,10 @@ export class bidirectionalFieldLink {
     _destroyLocalLinks() {
         // destroy CM view
         const viewKey = `cm-${this.id}`;
-        const view = bidirectionalFieldLink._views.get(viewKey);
+        const view = this.constructor._views.get(viewKey);
         if (view) {
             try { view.destroy?.(); } catch {}
-            bidirectionalFieldLink._views.delete(viewKey);
+            this.constructor._views.delete(viewKey);
         }
 
         // remove selects
@@ -259,19 +262,58 @@ export class bidirectionalFieldLink {
         this._resizeEditor(editorHolder, view);
 
         const viewKey = `cm-${this.id}`;
-        bidirectionalFieldLink._views.set(viewKey, view);
+        this.constructor._views.set(viewKey, view);
 
         this._editorHolder = editorHolder;
         return wrapper;
     }
 
     setTheme(newTheme) {
-        const view = bidirectionalFieldLink._views.get(`cm-${this.id}`);
+        const view = this.constructor._views.get(`cm-${this.id}`);
         if (view) {
             view.dispatch({
                 effects: this.themeCompartment.reconfigure(newTheme)
             });
         }
+    }
+
+    /** Whether selections go both ways (this class) or only from data-set X to Y (directFieldLink). */
+    get isBidirectional() {
+        return true;
+    }
+
+    /**
+     * The button between the two data-sets: shows which way selections travel and switches the
+     * link between bidirectional and direct. Both kinds keep the same state, so nothing is lost.
+     */
+    _createDirectionButton() {
+        const row = document.createElement('div');
+        row.className = 'link-direction';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.innerHTML = this.isBidirectional
+            ? `${ARROW_BOTH}Both ways`
+            : `${ARROW_DOWN}Only X → Y`;
+        btn.title = this.isBidirectional
+            ? 'Selections travel both ways. Click to make them go only from X to Y'
+            : 'Selections only go from X to Y. Click to make them travel both ways';
+        btn.addEventListener('click', () => this._toggleDirection());
+        row.appendChild(btn);
+        return row;
+    }
+
+    _toggleDirection() {
+        const coordinator = this.eventsCoordinatorRef?.eventsCoordinator;
+        const link = coordinator?.serverCreatedLinks.find(l => l.id === this.id);
+        if (!link) return;
+        if (this._debounceTimer) {
+            clearTimeout(this._debounceTimer);
+            this._debounceTimer = null;
+        }
+        link.type = this.isBidirectional ? 'Direct Link' : bidirectionalFieldLink.UIWidgetName;
+        link.state = { ...this.state };
+        // Redraws the list (the card is recreated with the other class) and sends the links.
+        this.updateFun?.(this, true);
     }
 
     display(container) {
@@ -280,6 +322,7 @@ export class bidirectionalFieldLink {
 
         if (!this._selectEls['dataSet1']) {
             container.appendChild(this._createDatasetSelect('dataSet1', this.state.dataSet1));
+            container.appendChild(this._createDirectionButton());
         }
         if (!this._selectEls['dataSet2']) {
             container.appendChild(this._createDatasetSelect('dataSet2', this.state.dataSet2));

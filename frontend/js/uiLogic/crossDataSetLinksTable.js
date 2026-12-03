@@ -72,9 +72,6 @@ let widgetZIndexCounter = 100;
 
 export function updateCrossDataSetLinkTable(eventsCoordinatorRef, shouldSendUpdate=true) {
     let websocketCommunication = eventsCoordinatorRef.eventsCoordinator;
-    document.getElementById("group-name-submit").innerHTML = "Add Link";
-    const select = document.getElementById("field-group-name");
-    select.innerHTML = "";
     document.getElementById("groups-list").innerHTML = "";
 
     // AND / OR button
@@ -106,28 +103,17 @@ export function updateCrossDataSetLinkTable(eventsCoordinatorRef, shouldSendUpda
         btn._hasHandler = true;
     });
 
-    // populate dropdown
-    for (let linkType of linkUIWidgetsTypes) {
-        const name = linkType.UIWidgetName;
-        const opt  = document.createElement("option");
-        opt.value = linkType.UIWidgetName;
-        opt.textContent = name;
-
-        select.appendChild(opt);
-    }
-    
     // populate widget list
     for (let link of websocketCommunication.serverCreatedLinks) {
         createLinkWidget(link.type, eventsCoordinatorRef, link.id, link.state, link.isError);
     }
 
-    // on submit: instantiate matching widget classes and call onDraw()
+    // "Add link": a new link is bidirectional; its direction can be changed in its card.
     const groupNameSubmit = document.getElementById("group-name-submit");
     groupNameSubmit.replaceWith(groupNameSubmit.cloneNode(true));
     document.getElementById("group-name-submit")
         .addEventListener("click", () => {
-            const chosen = select.selectedOptions[0].text;
-            createLinkWidget(chosen, eventsCoordinatorRef);
+            createLinkWidget(bidirectionalFieldLink.UIWidgetName, eventsCoordinatorRef);
             updateCrossDataSetLinkTable(eventsCoordinatorRef);
         });
 
