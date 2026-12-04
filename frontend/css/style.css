@@ -1688,8 +1688,12 @@ body.mode-lobby #row {
 /**
 * Lobby toolbar (top bar): one group with every lobby action. Narrow screens: name + "more" menu.
 */
+/* The buttons sit on the top bar itself: no background of their own (the bar gets one when scrolling). */
 .lobby-toolbar {
     padding: 5px 6px 5px 12px;
+    background: none;
+    backdrop-filter: none;
+    box-shadow: none;
 }
 
 .toolbar-actions {
