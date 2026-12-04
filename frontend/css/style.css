@@ -1552,6 +1552,61 @@ body.mode-lobby #row {
     cursor: wait;
 }
 
+.dataset-columns {
+    margin-top: 8px;
+    font-size: 13px;
+}
+
+.dataset-columns summary {
+    cursor: pointer;
+    font-weight: bold;
+    color: #5C6BC0;
+}
+
+.dataset-columns-list {
+    margin-top: 6px;
+}
+
+.dataset-column {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 2px;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+}
+
+.dataset-column span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.type-tag {
+    flex: none;
+    font-size: 11px;
+    font-weight: bold;
+    border-radius: 6px;
+    padding: 1px 6px;
+    background-color: #f0f0f0;
+    color: #7b809a;
+}
+
+.type-numerical {
+    background-color: rgba(92, 107, 192, 0.12);
+    color: #3F51B5;
+}
+
+.type-categorical {
+    background-color: rgba(196, 77, 159, 0.12);
+    color: #9c2f7c;
+}
+
+.type-mixed {
+    background-color: rgba(243, 167, 18, 0.16);
+    color: #9a6400;
+}
+
 /**
 * Grid: "load this data-set?" notice and the removed data-set notice
 */

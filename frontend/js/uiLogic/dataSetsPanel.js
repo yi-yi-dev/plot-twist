@@ -1,8 +1,18 @@
 import { colorOfIndex } from "../core/plotCoordinator.js";
 
+const TYPE_LABELS = { numerical: "numerical", categorical: "categorical", mixed: "mixed" };
+const TYPE_HINTS = {
+    numerical: "Every value is a number",
+    categorical: "Every value is text",
+    mixed: "Numbers and text mixed: only usable by plots that accept any field",
+};
+
+// Which cards had their column list open, so a re-render does not close them.
+const openColumns = new Set();
+
 /**
  * The "Data-sets" tab of the side menu: the lobby's data-sets, whether each one is loaded in this
- * view, and the actions to load or remove them.
+ * view, their columns with the type inferred at upload, and the actions to load or remove them.
  */
 export function renderDataSetsPanel(eventsCoordinator) {
     const list = document.getElementById("datasets-list");
@@ -73,6 +83,34 @@ export function renderDataSetsPanel(eventsCoordinator) {
             });
             card.appendChild(load);
         }
+
+        const details = document.createElement("details");
+        details.className = "dataset-columns";
+        details.open = openColumns.has(name);
+        details.addEventListener("toggle", () => {
+            if (details.open) openColumns.add(name); else openColumns.delete(name);
+        });
+        const summary = document.createElement("summary");
+        summary.textContent = "Columns";
+        details.appendChild(summary);
+        const table = document.createElement("div");
+        table.className = "dataset-columns-list";
+        for (const field of fields) {
+            const type = meta.columnTypes?.[field];
+            const row = document.createElement("div");
+            row.className = "dataset-column";
+            const fieldName = document.createElement("span");
+            fieldName.textContent = field;
+            fieldName.title = field;
+            const tag = document.createElement("span");
+            tag.className = `type-tag type-${type ?? "unknown"}`;
+            tag.textContent = TYPE_LABELS[type] ?? "unknown";
+            tag.title = TYPE_HINTS[type] ?? "";
+            row.append(fieldName, tag);
+            table.appendChild(row);
+        }
+        details.appendChild(table);
+        card.appendChild(details);
 
         list.appendChild(card);
     }
