@@ -121,7 +121,7 @@ La configuración es **aditiva y se limita a `/ComVisWeb/ws` y `/ComVisWeb/api`*
 6. Probar el WebSocket a través de Apache (en el servidor):
 
    ```sh
-   curl -sS -i -N --http1.1 -m4 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" "http://127.0.0.1/ComVisWeb/ws?lobby=ZZZZZZ&cid=diag" | head -8
+   curl -sS -i -N --http1.1 -m4 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" "http://127.0.0.1/ComVisWeb/ws?lobby=ZZZZZZ" | head -8
    ```
 
    - Está bien si devuelve `HTTP/1.1 101 Switching Protocols` (seguido de "Lobby not found", porque ese lobby no existe).
@@ -147,7 +147,7 @@ chmod +x plot-twist-back-end
 PlotTwist__BindAddress=127.0.0.1 ./plot-twist-back-end
 ```
 
-Tiene que aparecer `PlotTwist backend ... listening on 127.0.0.1:5226`.
+Tiene que aparecer `Now listening on: http://127.0.0.1:5226`.
 - `PlotTwist__BindAddress=127.0.0.1` hace que el backend solo acepte conexiones del propio servidor (las de Apache).
 
 Para salir de la sesión sin cortar el backend, apretá `Ctrl+b`, soltá, y después `d`. Ya podés cerrar el SSH.
@@ -178,7 +178,7 @@ Los lobbies viven en memoria: al reiniciar el backend se pierden, y quien estaba
 ## Diagnosticar problemas de red
 
 - **Log:** la salida de consola del backend, dentro de la sesión de tmux (`tmux attach -t comvisweb`): conexiones y desconexiones de WebSockets y mensajes inválidos. Con systemd queda en `journalctl -u comvisweb`.
-- **La página carga pero no conecta** (en la consola del navegador, F12, el WebSocket falla; en `/var/log/apache2/access.log` aparece `GET /ComVisWeb/ws... 404` en `/var/log/apache2/access.log`): Apache no está reenviando el WebSocket. Ver el paso 6 de la sección 3.
+- **La página carga pero no conecta** (en la consola del navegador, F12, el WebSocket falla; en `/var/log/apache2/access.log` aparece `GET /ComVisWeb/ws... 404`): Apache no está reenviando el WebSocket. Ver el paso 6 de la sección 3.
 - **Estado:** `http://IP-DEL-SERVIDOR/ComVisWeb/api/health` (cantidad de lobbies y de clientes conectados).
 
 ## Opcional: systemd en lugar de tmux
