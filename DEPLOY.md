@@ -79,9 +79,8 @@ Queda en `http://URL/ComVisWeb/` (las mayúsculas importan).
    ProxyPassReverse /ComVisWeb/api http://127.0.0.1:5226/api
    ```
 
-   `timeout=3600` es para que Apache no corte un WebSocket sin tráfico a los pocos minutos. El backend además manda un ping cada 2 minutos.
 
-3. Activarlo, verificar la sintaxis y recargar (`reload` no corta los otros sitios):
+3. Activarlo, verificar la sintaxis y recargar:
 
    ```sh
    sudo a2enconf comvisweb
@@ -89,27 +88,10 @@ Queda en `http://URL/ComVisWeb/` (las mayúsculas importan).
    sudo systemctl reload apache2
    ```
 
-4. Probar desde cualquier máquina: `http://IP-DEL-SERVIDOR/ComVisWeb/api/health` tiene que devolver un JSON con `"status":"ok"`.
+4. Probar desde cualquier máquina: `http://URL/ComVisWeb/api/health` tiene que devolver un JSON con `"status":"ok"`.
 
-5. Probar el WebSocket a través de Apache (en el servidor):
-
-   ```sh
-   curl -sS -i -N --http1.1 -m4 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" "http://127.0.0.1/ComVisWeb/ws?lobby=ZZZZZZ" | head -8
-   ```
-
-   - Está bien si devuelve `HTTP/1.1 101 Switching Protocols` (seguido de "Lobby not found", porque ese lobby no existe).
-   - Si devuelve `404`, el proxy no está haciendo el upgrade: revisar el archivo del paso 2 y que `proxy_wstunnel` esté habilitado (`sudo apache2ctl -M | grep proxy`).
-   - Para descartar el backend, probar lo mismo directo contra `http://127.0.0.1:5226/ws?...`.
-
-Para deshacerlo: `sudo a2disconf comvisweb && sudo systemctl reload apache2`.
 
 ## 4. Backend con tmux (en el servidor)
-
-Instalar tmux si no está (`tmux -V` para comprobarlo):
-
-```sh
-sudo apt install tmux
-```
 
 Crear la sesión `comvisweb` y levantar el backend adentro:
 
@@ -121,7 +103,6 @@ PlotTwist__BindAddress=127.0.0.1 ./plot-twist-back-end
 ```
 
 Tiene que aparecer `Now listening on: http://127.0.0.1:5226`.
-- `PlotTwist__BindAddress=127.0.0.1` hace que el backend solo acepte conexiones del propio servidor (las de Apache).
 
 Para salir de la sesión sin cortar el backend, apretá `Ctrl+b`, soltá, y después `d`. Ya podés cerrar el SSH.
 
@@ -147,12 +128,6 @@ Si el servidor se reinicia, la sesión desaparece y hay que repetir el paso 4.
 Después de actualizar el frontend, recargá la página en el navegador.
 
 Los lobbies viven en memoria: al reiniciar el backend se pierden, y quien estaba adentro vuelve a la pantalla de entrada con un aviso.
-
-## Diagnosticar problemas de red
-
-- **Log:** la salida de consola del backend, dentro de la sesión de tmux (`tmux attach -t comvisweb`): conexiones y desconexiones de WebSockets y mensajes inválidos. Con systemd queda en `journalctl -u comvisweb`.
-- **La página carga pero no conecta** (en la consola del navegador, F12, el WebSocket falla; en `/var/log/apache2/access.log` aparece `GET /ComVisWeb/ws... 404`): Apache no está reenviando el WebSocket. Ver el paso 5 del proxy, en la sección 3.
-- **Estado:** `http://IP-DEL-SERVIDOR/ComVisWeb/api/health` (cantidad de lobbies y de clientes conectados).
 
 ## Opcional: systemd en lugar de tmux
 
