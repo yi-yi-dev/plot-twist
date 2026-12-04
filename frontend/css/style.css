@@ -1130,10 +1130,12 @@ body.loading .lobby-badge {
 
 .app-loading {
     display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 5;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    margin: 0 auto 40px;
     font-size: 14px;
     color: #7b809a;
 }
